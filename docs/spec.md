@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Section 9 lists what is still unverified.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Milestone 4 (Cursor and OpenCode) is implemented and compiles; it was written from the two vendors' documentation alone and has never received an event from a real Cursor or OpenCode session (4.10, 4.11). Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -12,7 +12,7 @@ These come from the failure reports against the upstream project. A change that 
 
 1. **Event-driven only.** No timers that run `ps`, `lsof`, `git`, or scan transcript folders. State changes only when a hook event arrives or a watched process exits.
 2. **The hook never delays or breaks the agent.** If Skerry is not running, is slow, or crashes, the hook exits 0 with empty output and the agent behaves as if Skerry were not installed.
-3. **No edits to hook sections of agent configuration.** Claude Code and Codex hooks ship as plugins, installed by each agent's own command-line tool. A hook the user removed is never reinstalled without a new explicit action. Skerry never approves its own hooks on the user's behalf (4.9).
+3. **No edits to hook sections of agent configuration.** Skerry never writes into a file the user owns. Claude Code and Codex hooks ship as plugins, installed by each agent's own command-line tool. OpenCode gets one plugin file that belongs to Skerry alone, placed in OpenCode's documented plugin folder on an explicit click (4.11). Cursor reads user hooks only from the user's own hooks file, so Skerry shows the lines and the user adds them; Skerry only reads that file (4.10). A hook the user removed is never reinstalled without a new explicit action. Skerry never approves its own hooks on the user's behalf (4.9).
 4. **Never take keyboard focus, never move the pointer.**
 5. **Never open a new terminal window on jump-back.** If the exact tab is unknown, activate the owning app.
 6. **No control ships unless it works.**
@@ -26,12 +26,12 @@ These come from the failure reports against the upstream project. A change that 
 | M1 | Claude Code only. Hook CLI, bridge socket, session state, notch overlay, approval card, app-level jump-back, plugin install and removal, Doctor page. |
 | M2 | Done: tmux pane jump; tab jump for Ghostty, iTerm2, and Terminal.app; visual design (4.8); open on hover; finished note; richer rows and approval cards; staying closed for a watched session; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for allow and deny. Deferred: exact window or terminal jump for the VS Code family (4.7 says why). |
 | M3 | Done (4.9): Codex sessions in the island (idle, running, needs approval, finished), subagent count, jump-back, approval card with Allow, Deny, and Answer in terminal; a Codex plugin installed and removed with the `codex` command-line tool; Doctor and the settings window per agent. Limits set by Codex's events: no "failed" and no "needs input" state, no session title. Not tested against a real Codex. |
-| M4 | Cursor, OpenCode. |
+| M4 | Done, not tested against the real products. Cursor (4.10): sessions in the island (idle, running, finished, failed) and the jump to the app; the hook lines are shown for the user to add to `~/.cursor/hooks.json`, and Doctor reads that file. No approval card, no "needs approval", no "needs input", no subagent count, no title: Cursor documents no event for its own permission prompt. OpenCode (4.11): sessions in the island (running, needs approval, finished, failed), the approval card with Allow, Deny, and Answer in terminal, and the jump to the app; one plugin file written and deleted by Skerry. No "needs input", no subagent count, no title, no tab jump. Deferred: the Grok Build Terminal UI (`grok`), which has its own hook folder and events (4.10 says what is known); exact window jump for Cursor (4.7). |
 | M5 | Signing, notarization, own Homebrew tap, update mechanism. |
 
 Out of scope: iOS and Watch apps, status line takeover, replying to the agent from the island, usage dashboards, remote (SSH) agents, agents and terminals outside the lists above, automatic approval rules.
 
-Codex's hook interface was read from OpenAI's documentation at the start of M3; 4.9 records what it says. The hook interfaces of Cursor and OpenCode must be read from each vendor's documentation at the start of M4. Nothing in this document asserts how they work.
+Each agent's hook interface was read from its vendor's documentation at the start of its milestone: Codex in M3 (4.9), Cursor and OpenCode in M4 (4.10, 4.11). Those sections record what the documentation says and which page says it (section 8).
 
 ## 4. Architecture
 
@@ -45,12 +45,13 @@ One Swift package, macOS 14 or later, no third-party dependencies in M1.
 
 ```
 Claude Code ─┐
-             ├─hook──▶ skerry-hook ──Unix socket──▶ BridgeServer ──▶ SessionStore ──▶ notch UI
-Codex ───────┘             ▲                             │
-                           └──── decision (one line) ◀───┘   (PermissionRequest only)
+Codex ───────┤
+Cursor ──────┼─hook──▶ skerry-hook ──Unix socket──▶ BridgeServer ──▶ SessionStore ──▶ notch UI
+OpenCode ────┘             ▲                             │
+  (through its plugin)     └──── decision (one line) ◀───┘   (permission requests only)
 ```
 
-Agents are a closed list (`Agent`: `claude`, `codex`). Each agent has its own payload decoder, which turns a raw hook payload into the shared `SessionEvent`; everything after that (reducer, list, cards, jump) is the same code for every agent. What differs per agent is written as a `switch` over `Agent`, so the compiler names every place a new agent has to be handled: payload decoding, the hook's permission output, which ancestor process is the agent, where its command-line tool is looked for, and the install and removal commands.
+Agents are a closed list (`Agent`: `claude`, `codex`, `cursor`, `opencode`). Each agent has its own payload decoder, which turns a raw hook payload into the shared `SessionEvent`; everything after that (reducer, list, cards, jump) is the same code for every agent. What differs per agent is written as a `switch` over `Agent`, so the compiler names every place a new agent has to be handled: payload decoding, which payload waits for a decision, the hook's output, which ancestor process is the agent, whether the hook's terminal is the session's terminal, where its command-line tool is looked for, and how the integration is installed, found, and removed.
 
 ### 4.1 Files Skerry owns
 
@@ -61,8 +62,13 @@ Everything lives under `~/Library/Application Support/Skerry/`:
 - `marketplace/plugins/skerry/.claude-plugin/plugin.json`, `hooks/hooks.json`, `bin/skerry-hook`: the plugin. The hook binary is copied into the plugin, so hook commands do not depend on where `Skerry.app` is. The app refreshes the copy at launch when its version differs.
 - `codex-marketplace/.agents/plugins/marketplace.json`: local marketplace root for Codex, also named `skerry`.
 - `codex-marketplace/plugins/skerry/.codex-plugin/plugin.json`, `hooks/hooks.json`, `bin/skerry-hook`: the Codex plugin, with its own copy of the hook binary (4.9). The two agents get separate folders so that neither tool reads a manifest written for the other.
+- `cursor/bin/skerry-hook` and `opencode/bin/skerry-hook`: one copy of the hook binary for each of these agents, refreshed at launch like the others. Cursor's hook lines and OpenCode's plugin file name these paths.
 
-Skerry writes no other file. Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms. Installing the Codex plugin makes the `codex` CLI record the marketplace and the plugin in Codex's own configuration (`~/.codex/config.toml`) and copy the plugin to `~/.codex/plugins/cache/skerry/skerry/local/`; the screen states this too. Skerry itself writes nothing under `~/.claude` or `~/.codex` and reads no configuration file there.
+One file of Skerry's lives outside that folder:
+
+- `~/.config/opencode/plugins/skerry.js`: the OpenCode plugin (4.11). OpenCode loads every `.js` file in that folder, so the file has to be there. Skerry creates it (and the `plugins` folder, if missing) only when the user clicks "Install OpenCode plugin", never rewrites it on its own, and deletes it on "Remove everything". Skerry touches nothing else under `~/.config/opencode`.
+
+Skerry writes no other file. It reads one file it does not own, `~/.cursor/hooks.json`, and only so that Doctor can say whether the user has added Skerry's lines (4.10). Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms. Installing the Codex plugin makes the `codex` CLI record the marketplace and the plugin in Codex's own configuration (`~/.codex/config.toml`) and copy the plugin to `~/.codex/plugins/cache/skerry/skerry/local/`; the screen states this too. Skerry itself writes nothing under `~/.claude` or `~/.codex` and reads no configuration file there.
 
 ### 4.2 Hook registration (Claude Code)
 
@@ -101,12 +107,12 @@ Hook to app, exactly one line:
 {"v":1,"agent":"claude","pid":4242,"terminal":{"bundleID":"com.mitchellh.ghostty","termProgram":"ghostty","tty":"/dev/ttys003","tmuxPane":"%3","itermSession":"w0t1p0:…"},"payload":{ …raw hook stdin, unchanged… }}
 ```
 
-- `agent` is `claude` or `codex`: the first argument of `skerry-hook`. With any other name the hook forwards nothing and exits 0.
-- `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) that looks like the agent. For `claude`: the executable path contains `claude` or ends in `/node`. For `codex`: the executable's file name starts with `codex`. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
-- `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and the socket path from `TMUX` as `tmuxSocket`) and from the agent process's controlling terminal. Every field is optional.
+- `agent` is `claude`, `codex`, `cursor`, or `opencode`: the first argument of `skerry-hook`. With any other name the hook forwards nothing and exits 0.
+- `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) that looks like the agent. For `claude`: the executable path contains `claude` or ends in `/node`. For `codex`: the executable's file name starts with `codex`. For `opencode`: the file name starts with `opencode`; this is OpenCode's server, which runs the plugin. For `cursor`: never, because the documentation names no process and a helper process of a desktop app can end while its sessions go on. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
+- `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and the socket path from `TMUX` as `tmuxSocket`) and from the agent process's controlling terminal. Every field is optional. For `cursor` and `opencode` only `bundleID` is sent: their hooks are started by a desktop app or by a server that every terminal shares, so a tty or tmux pane found there would belong to some other tab (4.10, 4.11).
 - The raw payload is decoded in `SkerryCore`, not in the hook, so the hook binary rarely changes.
 
-App to hook, only when the payload's `hook_event_name` is `PermissionRequest`, at most one line:
+App to hook, only for a payload that asks for a decision (`hook_event_name` `PermissionRequest` for Claude Code and Codex, `type` `permission.evaluate` for OpenCode, never for Cursor), at most one line:
 
 ```json
 {"decision":"allow"}
@@ -120,6 +126,8 @@ The hook maps this to the agent's documented output. Claude Code and Codex docum
 - deny: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"…"}}}`
 - passthrough, closed connection, malformed reply, or any error: empty stdout, exit 0.
 
+For OpenCode the reader is Skerry's own plugin, so the shape is Skerry's: `{"effect":"allow"}`, `{"effect":"deny","message":"…"}`, or empty stdout (4.11). For Cursor there is no decision; the hook prints a fixed line that depends only on the event, whether or not the app could be reached (4.10).
+
 A closed connection means "request withdrawn" in both directions. If the hook process dies (Claude Code cancelled it, the user answered in the terminal, the session ended), the app removes the card. If the app quits, the hook exits silently.
 
 ### 4.4 Hook CLI behaviour
@@ -129,6 +137,7 @@ A closed connection means "request withdrawn" in both directions. If the hook pr
 - `PermissionRequest`: write, then block on read until a reply line or end of file.
 - Ignores `SIGPIPE`. Never writes to stderr in normal operation. Always exits 0.
 - stdin that is not JSON, or is larger than 4 MB, is not forwarded (exit 0).
+- For Cursor the hook prints one fixed line per event after forwarding, whether or not the app could be reached (4.10). For every other agent it prints only a decision.
 
 ### 4.5 Bridge server behaviour
 
@@ -179,6 +188,7 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 | iTerm2 | `com.googlecode.iterm2` | Walks `windows`, `tabs`, `sessions`; on the session whose `tty` matches, `select` on the session, the tab, and the window | iTerm2 scripting documentation |
 | Terminal.app | `com.apple.Terminal` | Walks `windows` and `tabs`; on the tab whose `tty` matches, sets `selected` of the tab and `frontmost` of the window to true | `Terminal.sdef` |
 
+- A session whose hook does not run in a terminal (Cursor's agent in the desktop app, OpenCode's plugin in its server) has a bundle identifier at most, no tty and no tmux pane. Its jump is the app-level jump, and it is never treated as watched.
 - VS Code family (VS Code, Cursor, and other forks): app-level jump only. VS Code's documentation offers `code <folder>`, `code -r`, and `vscode://file/<path>`. It does not say that any of them focuses an existing window without opening one, `-r` replaces what the last active window shows, and nothing in it addresses an integrated terminal. A session's folder is often not the folder a window has open, so each of these could open a new window (hard rule 5). Deferred until there is a documented way.
 - Staying closed for a watched session: when a session needs the user, or its turn ends, the island does not open and the finished note does not show if the user is already looking at that session. The collapsed island still shows the amber light and the count, and a click or hover opens it as usual. "Looking at" has to be certain, otherwise the island behaves as before:
   - the session's terminal app is the frontmost app, and
@@ -205,7 +215,7 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Without a notch, the collapsed island shows only the light, centred, unless a session needs the user.
 - Snapshot mode: `Skerry --snapshot <folder>` draws the island with sample sessions into PNG files and exits. It needs no display. It shows the still states only (collapsed, finished note, open, approval cards, with and without a notch); motion and scrolling content cannot be drawn this way.
 - Row summaries skip blank lines and lines that start with `<` (injected markup), and show the first remaining line.
-- Sessions of every agent share one list. A row's tooltip starts with the agent's name ("Claude Code", "Codex"); nothing else in the row depends on the agent.
+- Sessions of every agent share one list. A row's tooltip starts with the agent's name ("Claude Code", "Codex", "Cursor", "OpenCode"); nothing else in the row depends on the agent.
 
 ### 4.8 Visual design
 
@@ -230,8 +240,8 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 - **Buttons:** Allow is a filled chalk capsule with black text; Deny is an outlined capsule; "Answer in terminal" is plain text.
 - **Words:** sentence case, plain verbs, no all-caps labels.
 - Menu bar item: Open settings, Doctor, Quit. No Dock icon.
-- First run: lists the files and commands from 4.1, 4.2, and 4.9 and asks before installing. There is one Install button per agent; nothing is installed for an agent until its button is clicked. The window opens by itself at launch only while no agent has the plugin installed.
-- Doctor: per agent, whether the CLI was found, plugin installed, hook binary present and current, time of last event.
+- First run: lists the files and commands from 4.1, 4.2, 4.9, 4.10, and 4.11 and asks before installing. There is one control per agent, under that agent's Doctor lines: "Install Claude Code plugin", "Install Codex plugin", "Install OpenCode plugin" (writes the one plugin file), and "Copy Cursor hooks" (puts the hook lines on the clipboard and writes nothing). Nothing is installed for an agent until its button is clicked. The window opens by itself at launch only while no agent has its integration in place.
+- Doctor: per agent, whether the CLI was found (for Cursor: whether `~/.cursor` exists), whether the integration is in place (plugin installed; OpenCode plugin file present and equal to what this version writes; Skerry's lines present in `~/.cursor/hooks.json`), hook binary present and current, time of last event.
 - Look: see 4.8. No theme setting.
 
 ### 4.9 Codex
@@ -292,6 +302,111 @@ codex plugin marketplace remove skerry
 - `SessionEnd` fires when Codex closes normally, when an open conversation is archived or deleted, or 30 minutes after a conversation went idle with no client attached. A session also leaves the list when its process exits (4.6), or by dismissal and auto-archive (4.7).
 - Hooks do not run for tasks that Codex runs in the cloud.
 
+### 4.10 Cursor
+
+Everything in this section comes from the vendor's documentation, read 2026-12-30 (section 8). None of it was run: the build sandbox has no Cursor and may not touch `~/.cursor`.
+
+**Where the documentation is.** Every `cursor.com/docs/...` address now redirects to `docs.grok.com/build/...`, and cursor.com says "Cursor is now Grok Build." The pages call the product Grok Build and its desktop surface the Agents Window, and they still use Cursor's names for everything Skerry touches: `~/.cursor/hooks.json`, `CURSOR_PROJECT_DIR`, `cursor_version`. Skerry calls the agent Cursor (`Agent.cursor`), after those names. The pages give neither the name nor the bundle identifier of the macOS app.
+
+**What Cursor offers.** Hooks are commands that receive one JSON object on stdin. The Agents Window reads them from `hooks.json` files: enterprise, team, project (`<project>/.cursor/hooks.json`), and user (`~/.cursor/hooks.json`). The file is `{"version": 1, "hooks": {<event>: [{"command": …}]}}`; a `command` "can be a shell string, an absolute path, or a relative path". The documented events are `sessionStart`, `sessionEnd`, `beforeSubmitPrompt`, `preToolUse`, `postToolUse`, `postToolUseFailure`, `beforeShellExecution`, `afterShellExecution`, `beforeMCPExecution`, `afterMCPExecution`, `beforeReadFile`, `afterFileEdit`, `subagentStart`, `subagentStop`, `stop`, `preCompact`, `afterAgentResponse`, `afterAgentThought`, and `workspaceOpen`. Every payload carries `conversation_id`, `generation_id`, `model`, `hook_event_name`, `cursor_version`, `workspace_roots`, `user_email`, and `transcript_path`. Cursor watches the hooks files and reloads them on save. A "Hooks" tab under Customize and a Hooks output channel show which hooks loaded and ran.
+
+**How the hooks get in (hard rule 3).** A plugin can bundle hooks (`.cursor-plugin/plugin.json`, `hooks/hooks.json`), but the documentation gives no way to load a plugin from a local folder: plugins come from the marketplace, after review by the vendor. A third party's only documented route to user-level hooks is the user's own `~/.cursor/hooks.json`. Skerry does not write into it. "Copy Cursor hooks" puts this on the clipboard (one entry per line there), with the real path of Skerry's hook, and the settings window shows the same text:
+
+```json
+{
+  "hooks": {
+    "beforeSubmitPrompt": [{"command": "\"<support dir>/cursor/bin/skerry-hook\" cursor"}],
+    "sessionEnd": [{"command": "\"<support dir>/cursor/bin/skerry-hook\" cursor"}],
+    "sessionStart": [{"command": "\"<support dir>/cursor/bin/skerry-hook\" cursor"}],
+    "stop": [{"command": "\"<support dir>/cursor/bin/skerry-hook\" cursor"}]
+  },
+  "version": 1
+}
+```
+
+A user without a hooks file saves this as `~/.cursor/hooks.json`; a user who has one adds the four entries to their `hooks` object. Doctor reads the file and reports the integration as present when each of the four events has an entry with exactly this command, and names the events that lack one. Removal is the user's too: "Remove everything" cannot take the lines out, so its confirmation says to delete them. Lines left behind point at a file that no longer exists; the documentation says a hook that fails this way lets the action proceed ("Other exit codes - Hook failed, action proceeds").
+
+**Hook registration.**
+
+| Event | What Cursor does with the hook | Purpose |
+|---|---|---|
+| `sessionStart` | "fire-and-forget; the agent loop does not wait" | Create the session. |
+| `beforeSubmitPrompt` | "Called right after user hits send but before backend request. Can prevent submission." | State `running`; carries `prompt`. |
+| `stop` | "Called when the agent loop ends." | Turn ended; `status` is `completed`, `aborted`, or `error`. |
+| `sessionEnd` | "fire-and-forget"; "The response is logged but not used." | Remove the session. |
+
+No `timeout` is set (the default is "platform default", no number given); the hook needs at most 0.6 s (4.4). Not registered: `preToolUse`, `postToolUse`, the shell, MCP, and file hooks (a process per tool call, and see "No approval card"); `afterAgentResponse` (a process per reply, for the row's second line only); `subagentStart` and `subagentStop` (below).
+
+**What the hook prints.** The page says exit code 0 means "Hook succeeded, use the JSON output" and lists "no output" among hook failures, so for Cursor the hook always prints JSON: `{"continue":true}` for `beforeSubmitPrompt` (the documented output field that lets the prompt through) and `{}` for the other three, whose output fields are optional, unused, or not enforced. The line depends only on the event name, never on whether Skerry is running. If the hook cannot read its input it prints nothing, which the page counts as a failed hook that lets the action proceed (`failClosed` is off by default and Skerry's lines do not set it).
+
+**Payload mapping** (`CursorPayload`):
+
+- The session is `conversation_id`; the page says `session_id` is "same as `conversation_id`", and `session_id` is used when `conversation_id` is missing.
+- The folder is the first entry of `workspace_roots`. Cursor sends no session title, so the title is the folder name.
+- `stop`: `completed` is "finished", `error` is "failed", `aborted` puts the session back to idle. Any other status counts as finished.
+
+**No approval card.** Cursor documents no event for its own permission prompt: there is nothing like `PermissionRequest`, and the page on Claude Code compatibility lists `PermissionRequest` and `Notification` as not supported. What it has is `beforeShellExecution` and `beforeMCPExecution` ("Called before any shell command or MCP tool is executed. Return a permission decision"). They run for every command, not for the ones Cursor would ask about, and the page does not say that `allow` skips Cursor's prompt or that the hook can tell whether Cursor would have asked. A card built on them would put a question in front of every command, including those the user has already allowed in Cursor, and would hold the agent each time, which breaks hard rule 2. So Skerry ships no card for Cursor. While Cursor waits at its own prompt, the row shows "running". What would lift this: a documented event that fires when Cursor is about to ask, with an output that answers it.
+
+**Limits that come from Cursor's events.**
+
+- No "needs approval" and no "needs input" state (above; there is no notification event either).
+- No subagent count: `subagentStart` carries `parent_conversation_id`, but `subagentStop` does not, so the count could not be brought down again.
+- The row's second line is the prompt while running and the folder afterwards: `stop` carries no last message.
+- Sessions leave the list on `sessionEnd` (documented reasons: `completed`, `aborted`, `error`, `window_close`, `user_close`), by dismissal, or by auto-archive. There is no process to watch, so a session whose `sessionEnd` never arrives stays until it is dismissed, archived, or Skerry restarts.
+- User hooks do not run for cloud agents ("User-level hooks (`~/.cursor/hooks.json`) are not available in cloud agents").
+
+**Jump-back.** The hook is started by the desktop app, not in a terminal, so it has no controlling terminal and the environment's terminal variables say nothing about the session. The hook sends only `__CFBundleIdentifier`, and a click on the row brings that app to the front (the app-level jump of 4.7). The documentation gives no way to focus one existing window from outside (no URL scheme, no command-line flag), so the VS Code family rule of 4.7 stands. If the app was started from a terminal command, the inherited identifier may be the terminal's (section 9).
+
+**The Terminal UI (`grok`) is deferred.** The same documentation describes a second surface, a terminal program run as `grok`, with a different hook interface: files in `~/.grok/hooks/*.json`, PascalCase events (`SessionStart`, `UserPromptSubmit`, `Stop`, `StopFailure`, `Notification`, `SubagentStart`, `SubagentStop`, `SessionEnd`, and others), camelCase fields (`hookEventName`, `sessionId`, `cwd`), and no event before a permission prompt. A file of Skerry's own in `~/.grok/hooks/` would fit hard rule 3. It is not built in this milestone: the pages do not say that this program is Cursor's command-line agent, and they document the input fields of only two of its events. The page also says the Terminal UI reads `.cursor/hooks.json` "as well"; whether it then runs Skerry's lines, and with which payload, is unknown (section 9).
+
+### 4.11 OpenCode
+
+Everything in this section comes from OpenCode's documentation and its published API description, read 2026-12-30 (section 8). None of it was run against a real OpenCode: the build sandbox has no `opencode` and may not touch `~/.config/opencode`. The plugin file was run once against a stand-in for the plugin API (section 7).
+
+**What OpenCode offers.** The documentation describes OpenCode V2. OpenCode has no hooks file; it has plugins: JavaScript or TypeScript modules that run inside OpenCode's server. A plugin is `export default Plugin.define({ id, async setup(ctx) { … } })`, with `Plugin` imported from `@opencode/plugin`. Inside `setup`:
+
+- `ctx.event.subscribe({ types, signal })` returns an async stream of the server's public events. Each event has `id`, `created`, `type`, `data`, and optionally `location`.
+- `ctx.permission.hook("evaluate", callback)` registers a callback that runs "after configured rules are evaluated and before an action runs or a permission prompt is published". It receives `sessionID`, `agent`, `action`, `resources`, `metadata`, `source`, `effect` (`allow`, `ask`, or `deny`), and `message`, and "may change `effect` to `allow`, `ask`, or `deny`". "Hooks run for `allow` and `ask` decisions"; a configured `deny` is final. This is the documented way for another program to answer a permission request, so the approval card is possible.
+- The V1 plugin form (`export const X = async ({ client, $ }) => …`) "do[es] not run in V2". Skerry's plugin is V2 only, and OpenCode V1 is not supported.
+
+**How the plugin is installed (hard rule 3).** "OpenCode also loads direct `.ts` and `.js` files … from every discovered `.opencode/plugins/` directory", and "Global plugins use the same discovery layout under the OpenCode config directory", `~/.config/opencode/plugins/`. No entry in `opencode.json` is needed, and "changes under watched config directories reload automatically". Skerry's integration is therefore one file of its own, `~/.config/opencode/plugins/skerry.js` (4.1). "Install OpenCode plugin" writes it; "Remove everything" deletes it; nothing else writes or changes it. Doctor reports the plugin as installed when the file exists and equals what this version of Skerry writes, so after an update that changes the plugin the Install button is available again. The `opencode plugin add` command is for packages and folders named in the configuration file, so Skerry does not run it.
+
+**The plugin file** (`OpenCodePlugin.source`). About sixty lines, no dependency beyond `@opencode/plugin` (which OpenCode provides) and Node's `node:child_process`. The migration page tells authors who used V1's shell helper to "import and manage the process API your plugin uses". It does three things:
+
+1. It starts one loop over `ctx.event.subscribe` for the event types in the table below and, for each event, runs `skerry-hook opencode` with the event as JSON on stdin. It does not wait for the hook.
+2. It registers the `evaluate` callback. When `effect` is `ask`, it runs `skerry-hook opencode` with `{"type":"permission.evaluate","data":{sessionID, agent, action, resources, metadata, message}}` on stdin and waits for its output. `{"effect":"allow"}` sets `effect` to `allow`; `{"effect":"deny","message":…}` sets `effect` to `deny` and `message` to the reason; anything else leaves `ask`, so OpenCode asks as usual. When `effect` is `allow`, it returns at once without starting a process.
+3. `setup` returns a cleanup function that ends the loop and removes the callback.
+
+Hard rule 2, in the plugin itself: the hook is started with an argument list and no shell; every step is inside `try`/`catch`; a hook that is missing, fails, or prints something unexpected counts as "no answer"; a hook started for an event is ended after 5 s and one waiting for an answer after 600 s; the callback never throws and never changes `effect` except on a well-formed answer. The path of the hook is written into the file as a JSON string.
+
+**Events.**
+
+| Event `type` | `data` | Purpose |
+|---|---|---|
+| `session.execution.started` | `sessionID` | State `running`. |
+| `session.execution.succeeded` | `sessionID` | Turn finished. |
+| `session.execution.failed` | `sessionID`, `error` | Turn failed. |
+| `session.execution.interrupted` | `sessionID`, `reason` (`user`, `shutdown`, `superseded`, `inactivity`) | Back to idle. |
+| `session.deleted`, `session.archived` | `sessionID` | Remove the session. |
+| `permission.evaluate` (Skerry's own name, sent by the plugin's callback) | the callback's fields | Approval card. |
+
+Not subscribed: `session.created` (a session shows at its first turn, so sessions that were only opened do not pile up as idle rows that nothing would remove), `session.idle` (carries only the id; the three ending events say how the turn ended), `session.renamed` (below), `permission.asked` and `permission.replied` (the card comes from the callback), and the streaming events (one per token or tool step).
+
+**Payload mapping** (`OpenCodePayload`):
+
+- The session is `data.sessionID`. The folder is `location.directory` when the event has one. OpenCode's title is not used, so the title is the folder name.
+- `permission.evaluate`: `action` `shell` is "Run command", `edit` is "Edit file", `read` is "Read file", `webfetch` is "Fetch page"; any other action shows its name. The card's text is the `resources` list, one per line (for `shell` the command), or `metadata` as formatted JSON when the list is empty. `message`, when present, is the reason line.
+
+**OpenCode waits for the callback before it asks.** The callback runs "before … a permission prompt is published", so, as with Codex (4.9), OpenCode's own prompt is not on screen while a card is pending, and a card nobody answers holds the agent. The same rules apply: Skerry hands the request straight back when the island is not visible on screen; "Answer in terminal" hands it back; and the plugin stops waiting after 600 s (the documentation gives no timeout for the callback, so the plugin sets Codex's). The "looking at the session's terminal" hand-back never applies, because an OpenCode session has no known tab. OpenCode has no documented status message to show while it waits.
+
+**Limits that come from OpenCode's interface.**
+
+- No "needs input" state and no subagent count. A subagent runs as a child session with its own id; `session.created` carries its `parentID`, the execution events do not. Such a session may show as a row of its own (section 9).
+- No title and no second line beyond the folder: the events carry neither the prompt nor the reply.
+- No tab jump and no "stay closed while you are looking": "By default, OpenCode discovers or starts one shared background server for your user account", and the plugin runs there, not in the session's terminal. The hook sends only the server's `__CFBundleIdentifier`. A click brings that app to the front; it is the app that started the server, which is not always the app showing the session. With no identifier the row says "terminal unknown".
+- Sessions leave the list when they are deleted or archived in OpenCode, when OpenCode's server exits (the `pid` of 4.3), by dismissal, or by auto-archive. Closing the terminal program alone is not an event.
+- A card appears only when OpenCode's rules resolve to `ask`. The default rule set allows almost everything, so many users will see few cards.
+
 ## 5. Edge cases
 
 | Case | Behaviour |
@@ -327,6 +442,19 @@ codex plugin marketplace remove skerry
 | Same `session_id` from Claude Code and from Codex | Two sessions: the key includes the agent. |
 | Non-default `CODEX_HOME` | Not supported. Skerry runs `codex` with the app's environment, which does not include variables set in a shell profile, so the plugin could be installed into a different Codex home from the one the user's sessions use. |
 | `skerry-hook` called with an unknown agent name | Forwards nothing, exits 0. |
+| Skerry not running, Cursor hook fires | The hook still prints its fixed line (`{"continue":true}` or `{}`) and exits 0, in under 300 ms. |
+| `~/.cursor/hooks.json` missing, unreadable, or not JSON | Doctor shows Cursor's hooks as not present. Skerry does not create or repair the file. |
+| Only some of the four Cursor entries present | Doctor shows "not present" and names the missing events. The events that are registered still arrive. |
+| Skerry removed while its lines are still in `~/.cursor/hooks.json` | The command fails to start; per the documentation the action proceeds. The Hooks output channel in Cursor shows the failure until the user deletes the lines. |
+| Cursor started from a terminal command | The inherited bundle identifier may be the terminal's; the jump then goes to that terminal. Unverified (section 9). |
+| `~/.config/opencode/plugins/skerry.js` deleted by the user | Doctor shows the plugin as not installed. Skerry does not put it back until Install is clicked. |
+| The plugin file differs from what this version writes (older Skerry, or edited) | Doctor shows it as not installed; Install overwrites it. |
+| `skerry-hook` missing while the OpenCode plugin is loaded | The process fails to start; the plugin treats that as no answer. OpenCode asks as usual and no event is forwarded. |
+| OpenCode request while the island is hidden | Handed back at once; OpenCode asks in the terminal. No card. |
+| OpenCode card not answered for 600 s | The plugin ends the hook; the connection closes, the card is removed, and OpenCode asks in the terminal. |
+| OpenCode's server exits | Its sessions leave the list (process source on the server's `pid`). |
+| Non-default OpenCode configuration folder | Not supported: the documentation names `~/.config/opencode` only, and Skerry writes its plugin there. |
+| OpenCode V1 | Not supported. V1 plugins have another form, and what V1 does with a V2 file in this folder is not documented (section 9). |
 
 ## 6. Security
 
@@ -336,6 +464,8 @@ codex plugin marketplace remove skerry
 - Values sent to `tmux` and `osascript` (pane id, tty) are validated and passed as arguments. Script text is constant.
 - Payload text is displayed, never executed or interpolated into a shell command.
 - Codex's hook trust review belongs to the user. Skerry never bypasses it and never records trust for its own hooks (4.9).
+- The OpenCode plugin starts `skerry-hook` with an argument list, never through a shell, and the hook's path is written into the plugin as a JSON string literal. The plugin changes a permission decision only on a well-formed answer from the hook; every other outcome leaves OpenCode's own decision in place (4.11).
+- `~/.cursor/hooks.json` is read, parsed as JSON, and compared with Skerry's command. Nothing in it is run or shown.
 
 ## 7. Validation
 
@@ -352,6 +482,11 @@ Automated (`swift test`, Swift Testing):
 - Codex payload decoding: each registered event, subagent events, events Skerry does not register, and a turn through the shared reducer. The fixtures are written from the documented fields (4.9); they are not captured from a real Codex run.
 - Codex plugin: the generated `hooks.json` holds the events in 4.9, only `PermissionRequest` and `SessionEnd` block, and no `timeout` is set; the marketplace and plugin files have the documented names and fields (checked without writing them, because the build sandbox refuses atomic writes; the shared write step is covered by the Claude Code plugin test); the answer of `codex plugin list --json` is read as installed only for an enabled `skerry` entry of the `skerry` marketplace.
 - Agents: the install and removal commands are exactly those in 4.2 and 4.9; which executable counts as the agent process; an unknown agent name forwards nothing.
+- Cursor payload decoding: each registered event, the three `stop` statuses, events Skerry does not register, and a turn through the shared reducer. Cursor hooks: the text to copy parses as a version 1 hooks file with the four events of 4.10 and the quoted hook path; the presence check accepts a file that also holds other hooks and names the missing events otherwise; the hook's fixed output per event; no payload waits for a decision. The fixtures are written from the documented fields; they are not captured from a real Cursor run.
+- OpenCode payload decoding: each subscribed event, the permission payload for each named action, events Skerry does not subscribe to, and a turn through the shared reducer. OpenCode plugin: the generated file holds the documented entry points, the event types of 4.11, the hook path as a JSON string, and no shell; only `permission.evaluate` waits for a decision; the hook's answers have the shape the plugin reads. The fixtures are written from the published API description; they are not captured from a real OpenCode run.
+- New agents and the terminal: a Cursor or OpenCode hook sends the bundle identifier only, and never a tty or tmux pane.
+
+Checked by hand in the build sandbox, once (2026-12-30), not part of `swift test`: the generated `skerry.js` passes `node --check`, and it was loaded under Node 24 with a stand-in for `@opencode/plugin` and a stand-in hook. With a hook that prints `{"effect":"allow"}` the callback set `allow`; with `deny` it set `deny` and the message; with a missing hook, a hook that prints nothing, a hook that prints text that is not JSON, and a hook that prints an unknown `effect` it left `ask` and did not throw; a payload that cannot be written as JSON started no process and left `ask`; a hook that does not answer was ended at the limit (run with the limit shortened to 0.3 s) and left `ask`; an `allow` decision started no process; events from the stand-in stream reached the hook's stdin unchanged; afterwards no process or timer was left. This shows the file's own logic, not that OpenCode loads it.
 
 Connection tests run over a socket pair, so they need no socket file. Three tests do need one, or the system temporary folder, and fail in a sandbox that forbids binding Unix sockets.
 
@@ -368,6 +503,8 @@ Manual, on a real Mac (cannot run in the build sandbox):
 - Dismiss a finished row; wait out the 30 minutes for another.
 - Turn shortcuts on: both combinations answer the marked card and nothing else; with the island collapsed or hidden they do nothing; the keys reach other apps when no card is open.
 - Codex, none of it done yet: install the plugin from the settings window; trust the hooks with `/hooks`; a session appears, runs, finishes, and leaves; allow, deny, and Answer in terminal each reach Codex; with the session's tab in front, or the island hidden, Codex asks in the terminal at once; with Skerry not running, Codex behaves as if the plugin were not installed; Remove everything leaves no `skerry` entry in `codex plugin list` or `codex plugin marketplace list`.
+- Cursor, none of it done yet: copy the hooks from the settings window into `~/.cursor/hooks.json`; the Hooks tab in Cursor lists the four entries without an error; Doctor shows them as present; a session appears, runs, finishes, fails, and leaves; a prompt is not held up with Skerry running or not running; a click on the row brings Cursor to the front and opens no window; after deleting the lines Doctor shows them as not present.
+- OpenCode, none of it done yet: Install writes `~/.config/opencode/plugins/skerry.js` and OpenCode loads it without an error in its log; a session appears at its first prompt, finishes, fails, and leaves when deleted; with a rule that resolves to `ask`, allow, deny, and Answer in terminal each reach OpenCode; with the island hidden OpenCode asks at once; with Skerry not running OpenCode behaves as if the plugin were not installed; Remove everything deletes the file and leaves the rest of `~/.config/opencode` as it was.
 
 ## 8. References
 
@@ -389,6 +526,26 @@ Codex documentation (OpenAI), read 2026-12-30. The `developers.openai.com/codex/
 - `notify`: https://learn.chatgpt.com/docs/config-file/config-advanced
 - Hook input schemas (cross-check of field names; the hooks page says the `main` branch may be ahead of the release): https://github.com/openai/codex/tree/main/codex-rs/hooks/schema/generated
 - The repository's `docs/` folder (https://github.com/openai/codex/tree/main/docs) was listed. It has no page on hooks or plugins; `docs/config.md` mentions hooks only for administrators (`allow_managed_hooks_only`).
+
+Cursor documentation, read 2026-12-30. Every `cursor.com/docs/...` address answers with a redirect to `docs.grok.com/build/...`; the pages there call the product Grok Build.
+
+- The rename ("Cursor is now Grok Build."): https://cursor.com/ and https://cursor.com/changelog
+- Hooks in the Agents Window (file locations and priority, file format, events, payload and output fields, exit codes, fail-open rules, working directory, environment variables, reload on save, the Hooks tab, cloud agents, comparison with the Terminal UI): https://docs.grok.com/build/agents-window/hooks (reached from https://cursor.com/docs/agent/hooks)
+- Claude Code hook compatibility (`PermissionRequest` and `Notification` not supported): https://docs.grok.com/build/agents-window/reference/third-party-hooks
+- Plugins (layout, bundled hooks, marketplace only, no local folder): https://docs.grok.com/build/agents-window/reference/plugins (reached from https://cursor.com/docs/plugins/building)
+- Hooks in the Terminal UI (`~/.grok/hooks/*.json`, events, timeouts, reads `.cursor/hooks.json`): https://docs.grok.com/build/features/hooks
+- Terminal UI overview (`grok` command, installer) and settings reference (`GROK_CURSOR_HOOKS_ENABLED`): https://docs.grok.com/build/overview and https://docs.grok.com/build/settings/reference
+
+OpenCode documentation, read 2026-12-30. The pages describe OpenCode V2.
+
+- Plugins (where they load from, `~/.config/opencode/plugins/`, direct `.js` files, the `plugins` configuration key, `opencode plugin` commands, reload): https://opencode.ai/docs/plugins/
+- Building plugins (`Plugin.define`, parts, `@opencode/plugin`): https://opencode.ai/docs/build/plugins/
+- Server plugins (`setup`, `ctx.event.subscribe`, `ctx.permission.hook("evaluate")` and its fields, `ctx.location`, hook registration): https://opencode.ai/docs/build/plugins/server/
+- Migration from V1 (V1 plugins do not run in V2, the V1 to V2 table, the process API note): https://opencode.ai/docs/build/plugins/migrate-v1/
+- Permissions (rules, `allow`, `ask`, `deny`, default rule set, replies): https://opencode.ai/docs/permissions/
+- Server API and command line (event type list, the shared background server): https://opencode.ai/docs/server/ and https://opencode.ai/docs/cli/
+- Event schemas (`data` fields of the `session.execution.*`, `session.deleted`, `session.archived`, and `permission.*` events): https://opencode.ai/openapi.json. The file is about 1.1 MB and was read in parts; the definition of `Location.Ref` was not in the parts read.
+- Install methods: https://opencode.ai/docs/. The install folder `$HOME/.opencode/bin` is from the README of https://github.com/anomalyco/opencode
 
 Terminal scripting, read 2026-12-30:
 
@@ -451,6 +608,36 @@ Codex (milestone 3). Nothing below was run: no `codex` CLI was available and `~/
 28. The exact shape of `codex plugin list --json`. The page names the arrays and the entry fields; the parser needs `installed`, `name`, `marketplaceName`, and optionally `enabled`.
 29. Where Homebrew and npm put `codex`. The pages give the install commands only; `/opt/homebrew/bin` and `/usr/local/bin` are the usual places, and `~/.local/bin` is read from the installer script.
 30. Sessions run from the ChatGPT desktop app. The documentation says plugin hooks run there too, so such sessions may appear in the island; what their terminal fields hold is unknown.
+
+Cursor (milestone 4). Nothing below was run: no Cursor was available and `~/.cursor` was off limits. The test fixtures are written from the documented fields, not captured from a real run.
+
+31. Whether the documentation at `docs.grok.com` describes the Cursor app a user has installed today. It is where cursor.com sends every documentation link, and it keeps Cursor's file and variable names, but an older Cursor may differ in events and fields.
+32. Whether the hook command runs as written. The page says a command may be "a shell string"; it does not name the shell or show a quoted path with a space in it. Skerry's path contains "Application Support" and is in double quotes. If the quoting is not honoured, no Cursor event arrives and the Hooks tab shows the error.
+33. What Cursor does with the hook's output. `{"continue":true}` for `beforeSubmitPrompt` and `{}` for the others are read from the output tables; the page does not show a hook that returns `{}`, and does not say whether `stop` is waited for. If `{}` were rejected for `stop`, the page's rule for a failed hook applies and the turn proceeds.
+34. How long the prompt is held. `beforeSubmitPrompt` runs before the request is sent, so each prompt waits for the hook: a few milliseconds when Skerry answers, at most 0.6 s when it does not. Never measured.
+35. Whether `conversation_id` is in the `sessionStart`, `stop`, and `sessionEnd` payloads (the common table says every hook has it; the event sections do not repeat it), and whether one `conversation_id` covers what a user calls a session. If a new id starts without a `sessionEnd`, the old row stays until archived or dismissed.
+36. Whether `stop` fires once per turn, and whether `aborted` means the user cancelled. The page says only "Called when the agent loop ends."
+37. Whether hooks that run inside a subagent carry the subagent's own `conversation_id`. If they do, a subagent's `stop` shows as a separate finished row.
+38. Which bundle identifier the hook inherits. Started from the Dock or Finder it should be the app's own; started from a terminal command it may be the terminal's, and the jump then goes to the terminal. The app's identifier is not in the documentation, so Skerry cannot check it.
+39. Whether `sessionEnd` fires when a chat is closed, when the window closes, or only when the app quits, and so how long Cursor rows stay.
+40. Whether the Terminal UI (`grok`) runs Skerry's lines from `~/.cursor/hooks.json`. Its page says `.cursor/hooks.json` is read "as well" and does not say with which payload. If it does, with its own field names (`hookEventName`, `sessionId`), Skerry's decoder ignores those events; if it sends Cursor's field names, such sessions show as Cursor sessions.
+41. The look of the settings window with four agents: the Doctor grid, the buttons under each agent, the scrolling text, and the hook lines. The window cannot be drawn in the build sandbox.
+
+OpenCode (milestone 4). Nothing below was run against a real OpenCode: none was available and `~/.config/opencode` was off limits. The test fixtures are written from the published API description, not captured from a real run.
+
+42. Whether OpenCode loads the file at all: that a single `.js` file in `~/.config/opencode/plugins/` can import `@opencode/plugin` with no `package.json` beside it (the pages show the import only inside packages), and what OpenCode does when a plugin fails to load. If the import does not resolve, OpenCode support shows nothing; whether OpenCode then reports an error on every start is unknown.
+43. Which JavaScript runtime runs server plugins and whether `node:child_process` is available there. The pages name no runtime; the file was run under Node only.
+44. Whether `ctx.event.subscribe` yields events in the shape of the published API description (`type`, `data.sessionID`, `location`). The plugin pages show only `event.type`.
+45. Whether `location.directory` is the name of the field: `Location.Ref` was not in the parts of the description that could be read; `directory` is how the plugin pages describe `ctx.location`. If it is wrong, OpenCode rows have no folder and are titled "OpenCode".
+46. Whether `session.execution.started` and its three endings fire once per user prompt, and whether `superseded` (a reason for `interrupted`) arrives before or after the next `started`. If after, a running session shows as idle until its next event.
+47. Whether a subagent's child session sends execution events of its own. If so each subagent shows as a row that runs and finishes. The fix would be to subscribe to `session.created`, remember each `parentID` in the plugin, and count such sessions on the parent.
+48. Whether setting `effect` to `allow` in the `evaluate` callback is final (no prompt follows) and whether the callback may take minutes. The page's own example waits for a model call; it gives no limit.
+49. What `resources` and `metadata` hold for each action beyond `shell` (the command). An edit's card shows whatever `resources` lists, which may be a path or a pattern and not the change itself.
+50. Whether the stream ends when a plugin reloads or the server restarts mid-session, and whether the cleanup function's `dispose()` is the registration's method name (the page says a hook "returns a `Registration` you can dispose"). The plugin calls it only if it exists.
+51. Which process is OpenCode's server and what it inherits. The rule "file name starts with `opencode`" is a guess; with an npm or Bun install the server may run as `node` or `bun`, and then sessions have no `pid` and leave only when deleted, archived, dismissed, or auto-archived. Whether the server carries a `__CFBundleIdentifier`, and whose, is unknown.
+52. Where Homebrew and npm put `opencode`, and whether the Homebrew formula `opencode-v2` installs a binary of that name. Doctor's "CLI found" line looks in `~/.opencode/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`; the Install button does not depend on it.
+53. OpenCode Desktop. The pages say it loads plugins from `~/.config/opencode/plugins`; whether Skerry's server plugin runs there, and what such sessions look like, is unknown.
+54. What an OpenCode V1 installation does with `skerry.js` in this folder. The migration page says V2 also discovers the V1 folder name; it does not say which folders V1 reads.
 
 ## 10. Decisions
 
