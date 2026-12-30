@@ -29,12 +29,19 @@ final class NotchPanel: NSPanel {
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
-        collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
+        setHidesOverFullScreen(true)
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
         hidesOnDeactivate = false
         isMovable = false
+    }
+
+    /// `fullScreenAuxiliary` is what puts a window into a full-screen app's Space. Leaving it out hides the island
+    /// there with nothing to detect or poll.
+    func setHidesOverFullScreen(_ hides: Bool) {
+        let everywhere: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        collectionBehavior = hides ? everywhere : everywhere.union(.fullScreenAuxiliary)
     }
 
     override var canBecomeKey: Bool { false }
@@ -86,6 +93,14 @@ final class IslandController {
         host.onHover = { [weak model] inside in model?.hoverChanged(inside) }
         host.sizingOptions = []   // the controller alone decides the panel's frame
         panel.contentView = host
+        panel.setHidesOverFullScreen(model.hideOverFullScreen)
+        model.onHideOverFullScreenChange = { [weak panel] hides in panel?.setHidesOverFullScreen(hides) }
+        // A keyboard shortcut may answer a card only while the user can see it.
+        // Two independent signs, and both must hold: a wrong "no" only disables the shortcut.
+        model.islandIsVisible = { [weak panel] in
+            guard let panel else { return false }
+            return panel.isOnActiveSpace && panel.occlusionState.contains(.visible)
+        }
         observers.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.layout() }
@@ -266,7 +281,8 @@ struct IslandRoot: View {
         let motion: Animation = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.82)
         // Everything that changes the island's size.
-        let shape = [open ? 1 : 0, peeking ? 1 : 0, model.sessions.count, model.sessions.reduce(0) { $0 + $1.pending.count }]
+        let shape = [open ? 1 : 0, peeking ? 1 : 0, model.sessions.count, model.sessions.reduce(0) { $0 + $1.pending.count },
+                     model.shortcutTarget == nil ? 0 : 1]
 
         VStack(spacing: 0) {
             if !model.sessions.isEmpty {
@@ -393,26 +409,39 @@ struct SessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { model.jump(to: session) } label: {
-                HStack(alignment: .top, spacing: 10) {
-                    Beacon(state: session.state).padding(.top, 3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.displayTitle)
-                            .font(Theme.text(13.5, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
-                        Text(summary)
-                            .font(Theme.text(11.5)).foregroundStyle(Theme.fog).lineLimit(1).truncationMode(.tail)
+            HStack(alignment: .top, spacing: 6) {
+                Button { model.jump(to: session) } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Beacon(state: session.state).padding(.top, 3)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(session.displayTitle)
+                                .font(Theme.text(13.5, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
+                            Text(summary)
+                                .font(Theme.text(11.5)).foregroundStyle(Theme.fog).lineLimit(1).truncationMode(.tail)
+                        }
+                        Spacer(minLength: 12)
+                        Text(status)
+                            .font(Theme.text(11.5))
+                            .foregroundStyle(session.needsUser ? Theme.amber : Theme.fog)
+                            .lineLimit(1)
+                            .padding(.top, 2)
                     }
-                    Spacer(minLength: 12)
-                    Text(status)
-                        .font(Theme.text(11.5))
-                        .foregroundStyle(session.needsUser ? Theme.amber : Theme.fog)
-                        .lineLimit(1)
-                        .padding(.top, 2)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .help(destination)
+
+                if session.canDismiss {
+                    Button { model.dismiss(session.id) } label: {
+                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Theme.fog)
+                            .frame(width: 18, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove from the list")
+                    .accessibilityLabel("Remove \(session.displayTitle) from the list")
+                }
             }
-            .buttonStyle(.plain)
-            .help(destination)
 
             if session.state == .needsInput, let message = session.inputMessage {
                 Text(message).font(Theme.text(12)).foregroundStyle(Theme.chalk)
@@ -466,7 +495,7 @@ struct ApprovalCard: View {
             HStack(spacing: 8) {
                 Button("Allow") { model.answer(pending.id, Decision(.allow)) }
                     .buttonStyle(IslandButton(kind: .primary))
-                Button("Deny") { model.answer(pending.id, Decision(.deny, message: "Denied from Skerry")) }
+                Button("Deny") { model.answer(pending.id, AppModel.denied) }
                     .buttonStyle(IslandButton(kind: .secondary))
                 Spacer()
                 Button("Answer in terminal") {
@@ -474,6 +503,11 @@ struct ApprovalCard: View {
                     model.jump(to: session)
                 }
                 .buttonStyle(IslandButton(kind: .quiet))
+            }
+            // Only the card a shortcut would answer says so.
+            if model.shortcutTarget?.id == pending.id {
+                Text("\(Hotkeys.allowLabel) allows, \(Hotkeys.denyLabel) denies")
+                    .font(Theme.text(11.5)).foregroundStyle(Theme.fog)
             }
         }
     }
