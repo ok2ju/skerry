@@ -2,7 +2,7 @@
 
 A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
 
-Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a release script, a Homebrew cask, and a "Check for updates" button; no release has been made yet, so there is nothing to install with Homebrew, and the signing, notarization, and Homebrew steps have never been run ([docs/release.md](docs/release.md) says exactly which). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
+Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; no release has been made yet and no `brew` command has been run against the formula ([docs/release.md](docs/release.md) says exactly what has run). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
 
@@ -12,9 +12,23 @@ Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, a
 - It never takes keyboard focus and never moves the pointer.
 - "Remove everything" removes the plugins and every file Skerry created. The lines you added to Cursor's hooks file are yours to delete.
 
-## Build and run
+## Install
 
-Requires macOS 14 or later and Swift 6. The Command Line Tools are enough; Xcode is not needed.
+Skerry is installed in two ways only: with Homebrew, or built from source (next section). Homebrew builds it from source as well, on your Mac, so both need macOS 14 or later and Swift 6. The Command Line Tools are enough (`xcode-select --install`); Xcode is not needed. Nothing prebuilt is published.
+
+```sh
+brew tap ok2ju/tap
+brew install ok2ju/tap/skerry
+brew services start skerry      # now and at each login; or run `skerry` in a terminal
+```
+
+Neither the tap repository nor a release exists yet, so these commands do not work today. Once the tap exists and before the first release, add `--HEAD` to `brew install`.
+
+Update with `brew upgrade skerry`, then `brew services restart skerry`.
+
+Before you uninstall, click "Remove everything" in Skerry's settings: Homebrew removes the two programs only, and cannot remove the plugins that Claude Code and Codex recorded or the files Skerry created. Then `brew services stop skerry` and `brew uninstall skerry`.
+
+## Build and run from source
 
 ```sh
 swift build
@@ -34,7 +48,7 @@ To check the look without launching the app, draw the island with sample session
 swift run Skerry --snapshot /tmp/skerry-snapshots
 ```
 
-Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin. In `Skerry.app` the two sit together in `Contents/MacOS`.
+Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin. Homebrew installs the two side by side in its `bin` folder.
 
 `swift run Skerry --version` prints the version and exits.
 
@@ -91,33 +105,11 @@ A click on a row brings its terminal to the front: the exact tab in Ghostty, iTe
 
 Skerry does not update itself and does not look for updates on its own. In the settings window, **Check for updates** sends one request to GitHub (`api.github.com`, the latest release of this repository) when you click it, and says whether a newer version exists. It sends no credentials and nothing about you or your sessions, and it downloads and installs nothing. It is the only network request Skerry makes. If the check fails, the line next to the button says so and nothing else happens.
 
-Once a release exists, the way to install and update is Homebrew:
-
-```sh
-brew tap ok2ju/tap
-brew install ok2ju/tap/skerry
-brew upgrade skerry
-```
-
-Before you uninstall, click "Remove everything" in Skerry's settings: Homebrew cannot remove the plugins that Claude Code and Codex recorded. `brew uninstall --zap skerry` then also removes Skerry's folder, the OpenCode plugin file, and the settings.
+Update the way you installed: `brew upgrade skerry`, or `git pull` and a new build.
 
 ## Releasing
 
-[docs/release.md](docs/release.md) is the guide: prerequisites, one-time setup, the commands in order, how to check the result, and how to publish the cask. In short:
-
-```sh
-scripts/release.sh all "Developer ID Application: Your Name (TEAMID)" <notarytool keychain profile>
-```
-
-builds a universal `Skerry.app`, signs it with the hardened runtime, has Apple notarize it, and writes `dist/Skerry-<version>.zip` and the version and checksum in `Casks/skerry.rb`. The script holds no secret: it is given the names of your signing identity and of your `notarytool` keychain profile. The version is written in one place, `AppVersion.current` in `Sources/SkerryCore/Update.swift`.
-
-To look at the bundle without a Developer ID, build first and sign ad hoc:
-
-```sh
-scripts/release.sh build
-scripts/release.sh bundle
-scripts/release.sh sign -
-```
+[docs/release.md](docs/release.md) is the guide: how to try the formula in a local tap, the one-time setup of the tap repository, and the steps of a release. In short: set the version in `AppVersion.current` (`Sources/SkerryCore/Update.swift`), tag `v<version>`, publish a GitHub release for the tag, and write the tag archive's address and SHA-256 into `Formula/skerry.rb` here and in the tap. Nothing is built, signed, or uploaded by hand, and there is no release script.
 
 ## Layout
 
@@ -127,8 +119,7 @@ scripts/release.sh sign -
 | `Sources/skerry-hook` | The executable the agents' hooks run (`skerry-hook claude`, `codex`, `cursor`, `opencode`; for OpenCode it is started by Skerry's plugin). Forwards one event; waits for a decision only on permission requests. |
 | `Sources/Skerry` | The app: notch panel, session list, approval card, terminal jump, keyboard shortcuts, settings and Doctor window. |
 | `Tests/SkerryCoreTests` | Swift Testing suite for the core. |
-| `scripts/release.sh` | Build, bundle, sign, notarize, package. `scripts/Info.plist` and `scripts/Skerry.entitlements` are the bundle's property list and the app's one entitlement. |
-| `Casks/skerry.rb` | The Homebrew cask, to be copied into the tap repository. Its `sha256` is a marker until the first release. |
+| `Formula/skerry.rb` | The Homebrew formula, to be copied into the tap repository. It has no `url` and `sha256` until the first release. |
 | `docs/release.md` | How to make a release. |
 
 ## Licence

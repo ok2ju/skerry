@@ -3,7 +3,7 @@ import Foundation
 /// A version of Skerry: one to three whole numbers separated by periods, compared number by number.
 public struct AppVersion: Comparable, Sendable, CustomStringConvertible {
     /// The version of this build. This is the only place the number is written: `Skerry --version` prints it,
-    /// and `scripts/release.sh` takes it from there for Info.plist, the archive name, and the cask.
+    /// and a release repeats it in two places, the git tag and the formula's `url` (docs/release.md).
     public static let current = AppVersion(parts: [0, 1, 0])
 
     /// Always three numbers; a missing part is zero, so "1.0" equals "1.0.0".
@@ -70,7 +70,7 @@ public enum UpdateCheck {
         switch outcome {
         case .upToDate: return "Skerry \(current) is up to date."
         case .available(let latest):
-            return "Skerry \(latest) is available. Update it the way you installed it: with Homebrew, or from the release page."
+            return "Skerry \(latest) is available. Update it the way you installed it: with Homebrew, or from source."
         case .failed: return "Could not check for updates."
         }
     }
