@@ -15,7 +15,7 @@ This guide was written before the tap repository, the tag, and the release exist
 | `brew services start skerry` | Run by the owner (2026-12-30): island with no Dock icon and no Gatekeeper warning, Claude Code sessions and approval cards, tab jump, "Quit" stays quit, back after login. |
 | The tag and the GitHub release | `v0.1.0` exists (2026-12-30). |
 | The tap repository | `ok2ju/homebrew-tap` is public and holds the 0.1.0 formula (2026-12-30). |
-| "Check for updates" against a real release | Never run. |
+| "Check for updates" against a real release | Run by the owner (2026-12-30): "up to date" for build 0.1.0 against release 0.1.0. The "available" answer has not been seen; it needs a second release. |
 
 The steps that need GitHub have not run, so expect to fix something there. Section 9 of the spec lists the open points by number (55 to 66).
 
