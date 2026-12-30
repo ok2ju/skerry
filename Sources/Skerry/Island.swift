@@ -305,9 +305,11 @@ struct IslandRoot: View {
     }
 }
 
-/// The notch, widened by the most urgent session's light on the left and the count that needs you on the right.
-/// It stays where it is when the island opens. While collapsed, a session that just finished shows as one line
-/// underneath for a few seconds.
+/// The notch, widened by one light on the left and the count that needs you on the right. It stays where it is
+/// when the island opens. While collapsed, a session that just finished shows as a note for a few seconds, in the
+/// same row: the light becomes that session's, so there is one light and never two, and its title follows.
+/// Beside a notch the note goes around it, light and title on the left and "finished" on the right, because the
+/// notch covers the middle of the row. Without a notch the words sit next to the light.
 struct IslandHeader: View {
     let model: AppModel
     private let wing: CGFloat = 32
@@ -315,39 +317,51 @@ struct IslandHeader: View {
     var body: some View {
         let needing = model.sessions.filter(\.needsUser).count
         let peek = model.expanded ? nil : model.sessions.first { $0.id == model.peekID }
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                Beacon(state: model.sessions.first?.state ?? .idle)   // sessions are sorted most urgent first
+        let notch = model.metrics.hasNotch
+        let count = Text(needing > 0 ? "\(needing)" : "").font(Theme.text(12.5, bold: true)).foregroundStyle(Theme.amber)
+        HStack(spacing: 0) {
+            if let peek, notch {
+                let lead = HStack(spacing: 7) { Beacon(state: peek.state); title(peek) }
+                let trail = HStack(spacing: 8) { verdict(peek); if needing > 0 { count } }
+                // Each wing also holds an unseen copy of the other's content, so both are as wide as the wider
+                // one and the gap stays over the notch. One layout pass, nothing measured.
+                ZStack(alignment: .trailing) { trail.hidden(); lead }.padding(.leading, 10).padding(.trailing, 8)
+                Color.clear.frame(width: model.metrics.notchWidth)
+                ZStack(alignment: .leading) { lead.hidden(); trail }.padding(.leading, 8).padding(.trailing, 10)
+            } else {
+                // Sessions are sorted most urgent first.
+                Beacon(state: peek?.state ?? model.sessions.first?.state ?? .idle)
                     .frame(width: wing)
+                if let peek {
+                    HStack(spacing: 6) { title(peek); verdict(peek) }
+                        .padding(.trailing, needing > 0 ? 0 : 12)
+                        .transition(.opacity)
+                }
                 // Beside a notch the wings stay symmetrical; without one, an empty wing would push the light off centre.
-                if model.metrics.hasNotch || needing > 0 {
+                if notch || needing > 0 {
                     Color.clear.frame(width: model.metrics.notchWidth)
-                    Text(needing > 0 ? "\(needing)" : "")
-                        .font(Theme.text(12.5, bold: true))
-                        .foregroundStyle(Theme.amber)
-                        .frame(width: wing)
+                    count.frame(width: wing)
                 }
-            }
-            .opacity(model.expanded ? 0 : 1)   // once open, each row carries its own light
-            .frame(height: model.expanded && !model.metrics.hasNotch ? 10 : model.metrics.topInset)
-            if let peek {
-                HStack(spacing: 7) {
-                    Beacon(state: peek.state)
-                    Text(peek.displayTitle).font(Theme.text(12, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
-                    Text(peek.state == .failed ? "failed" : "finished").font(Theme.text(12)).foregroundStyle(Theme.fog)
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 340)
-                .transition(.opacity)
             }
         }
+        .opacity(model.expanded ? 0 : 1)   // once open, each row carries its own light
+        .frame(height: model.expanded && !notch ? 10 : model.metrics.topInset)
         .padding(.horizontal, Theme.shoulder)
         .contentShape(Rectangle())
         .onTapGesture { if model.expanded { model.closeByClick() } else { model.open() } }
         .accessibilityElement()
         .accessibilityLabel("Skerry. \(model.sessions.count) sessions, \(needing) need you.")
         .accessibilityAddTraits(.isButton)
+    }
+
+    private func title(_ session: Session) -> some View {
+        Text(session.displayTitle).font(Theme.text(12, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
+            .frame(maxWidth: 160, alignment: .leading)
+    }
+
+    private func verdict(_ session: Session) -> some View {
+        Text(session.state == .failed ? "failed" : "finished").font(Theme.text(12)).foregroundStyle(Theme.fog)
+            .fixedSize()
     }
 }
 
