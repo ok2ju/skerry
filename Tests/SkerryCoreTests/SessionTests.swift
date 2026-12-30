@@ -216,6 +216,88 @@ func event(_ name: String, _ extra: String = "") -> String {
         #expect(TerminalTarget.mostRecentTmuxClient("garbage\n12 not-a-device\n") == nil)
     }
 
+    @Test func tabScriptsTakeTheTTYAsAnArgumentAndNeverCreateAWindow() {
+        let tty = "/dev/ttys042"
+        #expect(Set(TerminalTarget.tabScripts.keys) == ["com.mitchellh.ghostty", "com.googlecode.iterm2", "com.apple.Terminal"])
+        for (bundleID, script) in TerminalTarget.tabScripts {
+            let focus = TerminalTarget.osascriptArguments(script.focus, tty: tty)
+            #expect(focus.last == tty)
+            #expect(!focus.dropLast().contains { $0.contains(tty) })   // never inside the script text
+            #expect(focus.contains("with timeout of 3 seconds"))
+            let front = TerminalTarget.osascriptArguments(script.front)
+            #expect(front.last == "end run")
+            for line in script.focus + script.front {
+                let lowered = line.lowercased()
+                // Hard rule 5: nothing that opens a window or a tab, in any of the three dictionaries.
+                for word in ["create", "new window", "new tab", "make", "do script", "split", "activate", "launch"] {
+                    #expect(!lowered.contains(word), "\(bundleID): \(line)")
+                }
+            }
+            #expect((script.focus + script.front).contains { $0.contains("application id \"\(bundleID)\"") })
+        }
+        #expect(TerminalTarget.tabScripts["com.microsoft.VSCode"] == nil)   // app-level jump only
+    }
+
+    @Test func watchedOnlyWhenTheFrontTabIsTheSessionsTab() {
+        #expect(TerminalTarget.isFrontTab("/dev/ttys003\n", among: ["/dev/ttys003"]))
+        #expect(!TerminalTarget.isFrontTab("/dev/ttys004\n", among: ["/dev/ttys003"]))
+        #expect(!TerminalTarget.isFrontTab("", among: [""]))
+        #expect(!TerminalTarget.isFrontTab("execution error: not allowed", among: ["/dev/ttys003"]))
+        #expect(!TerminalTarget.isFrontTab("/dev/ttys003", among: []))
+    }
+
+    @Test func tmuxAnswerGivesTheClientsThatShowThePane() {
+        #expect(TerminalTarget.tmuxClientsShowingPane("1 /dev/ttys003,/dev/ttys007\n") == ["/dev/ttys003", "/dev/ttys007"])
+        #expect(TerminalTarget.tmuxClientsShowingPane("1 /dev/ttys003 /dev/ttys007") == ["/dev/ttys003", "/dev/ttys007"])
+        #expect(TerminalTarget.tmuxClientsShowingPane("0 /dev/ttys003\n") == [])   // another pane is the active one
+        #expect(TerminalTarget.tmuxClientsShowingPane("1 \n") == [])               // no client views the window
+        #expect(TerminalTarget.tmuxClientsShowingPane("1 client-12,client-13") == [])   // names that are not ttys
+        #expect(TerminalTarget.tmuxClientsShowingPane("no server running") == [])
+    }
+
+    @Test func onlyFinishedAndFailedRowsCanBeDismissed() {
+        let idle = step(nil, event("SessionStart"))
+        let running = step(idle, event("UserPromptSubmit"))
+        let done = step(running, event("Stop"))
+        let failed = step(running, event("StopFailure"))
+        #expect(idle?.canDismiss == false)
+        #expect(running?.canDismiss == false)
+        #expect(done?.canDismiss == true)
+        #expect(failed?.canDismiss == true)
+        let asking = step(done, event("PermissionRequest", #","tool_name":"Bash","tool_input":{"command":"ls"}"#))
+        #expect(asking?.canDismiss == false)
+    }
+
+    @Test func archiveTakesOnlyAFinishedTurnThatNothingTouched() throws {
+        let done = try #require(step(step(nil, event("UserPromptSubmit")), event("Stop")))
+        let stamp = try #require(done.finishedAt)
+        #expect(done.canArchive(finishedAt: stamp))
+        #expect(!done.canArchive(finishedAt: stamp.addingTimeInterval(-60)))   // an earlier turn's delayed action
+        let again = try #require(step(done, event("UserPromptSubmit")))
+        #expect(!again.canArchive(finishedAt: stamp))
+        let asking = try #require(step(done, event("PermissionRequest", #","tool_name":"Bash","tool_input":{"command":"ls"}"#)))
+        #expect(!asking.canArchive(finishedAt: stamp))
+        let failed = try #require(step(step(nil, event("UserPromptSubmit")), event("StopFailure")))
+        #expect(!failed.canArchive(finishedAt: try #require(failed.finishedAt)))   // a failure stays until dismissed
+    }
+
+    @Test func shortcutTargetStaysUntilResolvedAndArmsAfterADelay() throws {
+        let first = UUID(), second = UUID(), start = Date(timeIntervalSince1970: 1_000)
+        #expect(ShortcutTarget.next(after: nil, pending: [], now: start) == nil)
+        let target = try #require(ShortcutTarget.next(after: nil, pending: [first], now: start))
+        #expect(target == ShortcutTarget(id: first, since: start))
+        // A request that arrives later, even one shown above it, does not take its place.
+        #expect(ShortcutTarget.next(after: target, pending: [second, first], now: start.addingTimeInterval(5)) == target)
+        #expect(!target.isArmed(at: start.addingTimeInterval(0.5)))
+        #expect(target.isArmed(at: start.addingTimeInterval(1)))
+        // Once it is resolved the next card becomes the target and starts unarmed.
+        let later = start.addingTimeInterval(9)
+        let next = try #require(ShortcutTarget.next(after: target, pending: [second], now: later))
+        #expect(next == ShortcutTarget(id: second, since: later))
+        #expect(!next.isArmed(at: later.addingTimeInterval(0.2)))
+        #expect(ShortcutTarget.next(after: next, pending: [], now: later) == nil)
+    }
+
     @Test func terminalInfoReadsTheHookEnvironment() {
         let info = TerminalInfo(environment: ["__CFBundleIdentifier": "com.mitchellh.ghostty", "TERM_PROGRAM": "tmux",
                                               "TMUX": "/private/tmp/tmux-502/default,4242,0", "TMUX_PANE": "%3",

@@ -10,8 +10,9 @@ enum Snapshot {
     static func run(into folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for notch in [true, false] {
-            let model = AppModel()
-            model.peekWhenFinished = true
+            // No stored settings: the drawings do not depend on the user's choices, and none is overwritten.
+            let model = AppModel(defaults: nil)
+            model.quietWhenWatching = false   // the sample terminal may really be the frontmost app
             model.metrics.hasNotch = notch
             model.metrics.notchWidth = notch ? 185 : 0
             model.metrics.topInset = notch ? 32 : 24

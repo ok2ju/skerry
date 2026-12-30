@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). The first part of milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30); the tmux pane jump and the finished note have not been seen there. Section 9 lists what is still unverified.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -24,7 +24,7 @@ These come from the failure reports against the upstream project. A change that 
 |---|---|
 | M0 | Toolchain works; real hook payloads captured (section 9). |
 | M1 | Claude Code only. Hook CLI, bridge socket, session state, notch overlay, approval card, app-level jump-back, plugin install and removal, Doctor page. |
-| M2 | Done: tmux pane jump, Ghostty tab jump, visual design (4.8), open on hover, finished note, richer rows and approval cards. Remaining: exact-tab jump for iTerm2, Terminal.app, VS Code family; focus-aware suppression; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for approve and deny. |
+| M2 | Done: tmux pane jump; tab jump for Ghostty, iTerm2, and Terminal.app; visual design (4.8); open on hover; finished note; richer rows and approval cards; staying closed for a watched session; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for allow and deny. Deferred: exact window or terminal jump for the VS Code family (4.7 says why). |
 | M3 | Codex. |
 | M4 | Cursor, OpenCode. |
 | M5 | Signing, notarization, own Homebrew tap, update mechanism. |
@@ -57,7 +57,7 @@ Everything lives under `~/Library/Application Support/Skerry/`:
 - `marketplace/.claude-plugin/marketplace.json`: local directory marketplace named `skerry`.
 - `marketplace/plugins/skerry/.claude-plugin/plugin.json`, `hooks/hooks.json`, `bin/skerry-hook`: the plugin. The hook binary is copied into the plugin, so hook commands do not depend on where `Skerry.app` is. The app refreshes the copy at launch when its version differs.
 
-Skerry writes nowhere else. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms.
+Skerry writes no other file. Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms.
 
 ### 4.2 Hook registration (Claude Code)
 
@@ -146,6 +146,7 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 | `failed` | `StopFailure` | quiet badge |
 
 - A session leaves the list on `SessionEnd` or when its `pid` exits. Process exit is observed with a kernel process source per PID, not by polling.
+- A finished row can also leave the list by dismissal or auto-archive (4.7). That removes the row only: the agent session is not ended, and its next event creates the row again.
 - An event for an unknown session creates it. Sessions that started before Skerry appear at their next event; Skerry does not scan the disk for them.
 - Events carrying `agent_id` belong to a subagent and share the parent's `session_id`. They never become a separate row and never change the main turn's state. They update the parent's subagent count, and a subagent permission request shows on the parent with the `agent_type` as a label. If the parent is not yet known, the event creates it, so a subagent's permission request is never lost.
 - `SessionStart` makes a session `idle` only when it is new: the event also fires after compaction in the middle of a turn. Only `SessionStart` may move a session to another process or terminal (resume).
@@ -164,8 +165,31 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Approval card: tool name; the full command, or the file path, or the input as formatted JSON, scrollable. Buttons: Allow, Deny, Answer in terminal. The island cannot be collapsed while a session needs the user.
 - Jump-back, app level: ask the workspace to open the already-running app whose bundle identifier was captured for the session, which brings it to the front. If none was captured or it is not running, do nothing; the row says "terminal unknown".
 - Jump-back inside tmux: before activating the app, run `tmux -S <socket> select-window -t <pane> ; select-pane -t <pane> ; switch-client -t <pane>`. Per tmux(1), `switch-client -t` with a pane target changes session, window and pane; the two selects still apply when no client is attached. The client is the one with the highest `#{client_activity}` from `tmux list-clients`, named with `-c`. The pane id must match `%<digits>` and the command runs without a shell.
-- Jump-back to a Ghostty tab: `osascript` asks Ghostty to `focus (first terminal whose tty is <tty>)`. Both the `focus` command and the `tty` property are in Ghostty's scripting dictionary (`Ghostty.sdef`, version 1.4.0). The tty is the agent process's controlling terminal, or inside tmux the chosen client's tty. It must match `/dev/<letters and digits>` and is passed as a script argument, never placed in the script text. The call has a 3 s timeout and runs off the main thread. macOS asks once for permission to control Ghostty. A failed step is written to the Doctor log.
-- Other terminals (iTerm2, Terminal.app, VS Code family) still get the app-level jump only.
+- Jump-back to a tab: `osascript` asks the terminal to show the tab whose tty is the session's. The tty is the agent process's controlling terminal, or inside tmux the chosen client's tty. It must match `/dev/<letters and digits>` and is passed as a script argument, never placed in the script text. Each script is a constant. It has a 3 s timeout and runs off the main thread. It runs only when the terminal app is already running, because addressing an app that is not running would launch it. No script contains a command that creates a window or a tab. macOS asks once per terminal for permission to control it. A failed step is written to the Doctor log, and the app-level jump has already happened by then.
+
+| Terminal | Bundle identifier | What the script does | Source |
+|---|---|---|---|
+| Ghostty | `com.mitchellh.ghostty` | `focus (first terminal whose tty is <tty>)` | `Ghostty.sdef`, version 1.4.0 |
+| iTerm2 | `com.googlecode.iterm2` | Walks `windows`, `tabs`, `sessions`; on the session whose `tty` matches, `select` on the session, the tab, and the window | iTerm2 scripting documentation |
+| Terminal.app | `com.apple.Terminal` | Walks `windows` and `tabs`; on the tab whose `tty` matches, sets `selected` of the tab and `frontmost` of the window to true | `Terminal.sdef` |
+
+- VS Code family (VS Code, Cursor, and other forks): app-level jump only. VS Code's documentation offers `code <folder>`, `code -r`, and `vscode://file/<path>`. It does not say that any of them focuses an existing window without opening one, `-r` replaces what the last active window shows, and nothing in it addresses an integrated terminal. A session's folder is often not the folder a window has open, so each of these could open a new window (hard rule 5). Deferred until there is a documented way.
+- Staying closed for a watched session: when a session needs the user, or its turn ends, the island does not open and the finished note does not show if the user is already looking at that session. The collapsed island still shows the amber light and the count, and a click or hover opens it as usual. "Looking at" has to be certain, otherwise the island behaves as before:
+  - the session's terminal app is the frontmost app, and
+  - that terminal is Ghostty, iTerm2, or Terminal.app, and the tty of its front tab equals the session's tty. The front tab is read with one `osascript` call per event (Ghostty: `tty of focused terminal of selected tab of front window`; iTerm2: `tty of current session of current window`; Terminal.app: `tty of selected tab of front window`), and
+  - inside tmux, the session's pane is the active pane of a window that a client is viewing, and the front tab's tty is one of those clients. One call: `tmux -S <socket> display-message -p -t <pane> '#{pane_active} #{window_active_clients_list}'`.
+  - The check runs only when the terminal app is frontmost, so it costs nothing otherwise. A failed or unparseable answer counts as "not looking". VS Code family and unknown terminals are never treated as watched. The first check can bring up the macOS permission question for controlling the terminal; until it is answered (3 s at most) the island waits, then opens.
+  - Setting: "Stay closed while you are looking at the session's terminal" (default on).
+- Hide over full-screen apps: the panel leaves `fullScreenAuxiliary` out of its collection behaviour, so macOS does not place it in a full-screen app's Space. Nothing is detected or polled. While hidden, the island shows nothing, including approval cards; the terminal's own prompt is unaffected. Setting: "Hide over full-screen apps" (default on). Turning it off puts `fullScreenAuxiliary` back.
+- Dismiss: a finished or failed row has a small "×" button that removes the row. Rows in other states have no such button. Removing a quiet row, by dismissal, auto-archive, or the session ending, does not close an open island unless it was the last row.
+- Auto-archive: a finished row removes itself 30 minutes after its turn ended, if the session has had no new turn and no pending request since. One delayed action per finished turn; nothing repeats. Failed rows stay until dismissed, so a failure is not lost unseen. Setting: "Remove finished sessions from the list after 30 minutes" (default on).
+- Keyboard shortcuts: Control-Option-Command-Return allows and Control-Option-Command-Escape denies. Off by default. Setting: "Allow and deny from the keyboard".
+  - The panel never takes keyboard focus. The two combinations are registered with `RegisterEventHotKey` (Carbon), which delivers a system-wide key combination to the app whatever app has focus. Watching key events with `NSEvent.addGlobalMonitorForEvents` was rejected: Apple documents that it needs the Accessibility permission and cannot stop the key from also reaching the focused app.
+  - The combinations are registered only while a shortcut can act, so they stay available to other apps the rest of the time.
+  - A shortcut answers one request, the target: the top card when the island opens. The target stays the target until it is resolved, so a request that arrives later never takes its place. The target card shows the two combinations under its buttons; no other card does.
+  - A shortcut does nothing unless all of these hold: the setting is on, the island is open, the panel is on the active Space and visible on screen (`isOnActiveSpace` and its occlusion state), and the target has been the target for at least 1 s. The last rule covers a card that disappears (answered in the terminal, withdrawn) at the moment the user presses the keys: the next card cannot be allowed by that press.
+  - Return and Escape are far apart on the keyboard and do not depend on the keyboard layout. The combinations are fixed.
+  - If registration fails, the reason goes to the Doctor log, no card shows the combinations, and the buttons still work.
 - Open on hover: the pointer resting on the island for 0.06 s opens it; leaving for 0.3 s closes it unless a session needs the user. A click on the island's header closes it and hover stays disarmed until the pointer leaves. Setting: "Open when the pointer rests on the island" (default on). Click always works.
 - Finished note: when a turn ends or fails and the island is collapsed, one line (light, title, "finished" or "failed") shows under the notch for 3 s. One delayed dismissal, no repeating timer. Setting: "Show a short note when a session finishes" (default on).
 - Rows show the last prompt while a session runs and the agent's last message once it stops (first line only), else the folder. Finished and failed rows show the clock time, not a relative time, so nothing has to tick.
@@ -221,12 +245,21 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 | `claude` not in a known location | Doctor reports it and lists where it looked (`~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin`). Install is disabled. The login shell is not sourced. |
 | Envelope the app cannot decode | The app answers passthrough at once, so no hook waits on a card that cannot be shown. |
 | Non-default `CLAUDE_CONFIG_DIR` | Not supported in M1 (the plugin commands' handling of it is undocumented). Doctor says so. |
+| Terminal app quit while its tmux session lives on | No tab script runs (it would launch the app). The tmux pane is still selected. |
+| Tab with the session's tty not found | The script fails; Doctor log; the app is already in front. |
+| Dismissed or archived session gets a new event | The row comes back, built from that event. |
+| Finished session starts a new turn before 30 minutes pass | The pending archive action finds a different finish time and does nothing. |
+| Request arrives while the user looks at its terminal | Island stays collapsed with the amber light and count. Shortcuts do not act, because the island is not open. |
+| Request arrives while a full-screen app is in front | Panel is not in that Space. Shortcuts do not act, because the panel is not visible. |
+| Two cards, the target is resolved | The next card becomes the target and cannot be answered by shortcut for 1 s. |
+| Another app uses the same key combination | It keeps working whenever no card can be answered by shortcut. |
 
 ## 6. Security
 
 - The socket is reachable only by the same user. A process of that user can already act as the user, so events are not authenticated.
 - A decision travels only on the connection the requesting hook opened. Another process cannot answer someone else's request.
-- "Allow" is sent only on a click in the card. There is no auto-approve.
+- "Allow" is sent only on a click in the card, or on the allow shortcut once the user has turned shortcuts on (4.7 lists the conditions). There is no auto-approve.
+- Values sent to `tmux` and `osascript` (pane id, tty) are validated and passed as arguments. Script text is constant.
 - Payload text is displayed, never executed or interpolated into a shell command.
 
 ## 7. Validation
@@ -238,6 +271,9 @@ Automated (`swift test`, Swift Testing):
 - Hook: no socket present gives empty output in under 500 ms. Allow, deny, and passthrough produce the exact output in 4.3. App goes away mid-wait gives empty output.
 - Server: stalled clients do not delay another client. An oversized line or a non-envelope line closes only that connection. A hook that dies while waiting closes its card.
 - Plugin files: generated `plugin.json`, `hooks.json`, `marketplace.json` parse and contain the events in 4.2.
+- Jump and watch: tty and pane validation; the tty is the last `osascript` argument and appears in no script line; no script contains a command that creates a window or tab; the tmux answer is parsed into the clients viewing the pane; "looking at" is true only for a front tab that matches.
+- Dismiss and auto-archive: which states may be dismissed; a finished session is archived only with the same finish time and no pending request.
+- Shortcut target: stays while pending, moves only when resolved, and is not armed for the first second.
 
 Connection tests run over a socket pair, so they need no socket file. Three tests do need one, or the system temporary folder, and fail in a sandbox that forbids binding Unix sockets.
 
@@ -248,6 +284,11 @@ Manual, on a real Mac (cannot run in the build sandbox):
 - Approval round trip: allow, deny, answer in terminal, quit Skerry while pending.
 - Ten idle sessions for ten minutes: CPU under 1%, memory under 150 MB in Activity Monitor.
 - Remove everything, then confirm no Skerry entry remains in Claude settings and the support directory is gone.
+- Tab jump in Ghostty, iTerm2, and Terminal.app, each with two windows and several tabs, with and without tmux. No new window or tab may appear.
+- With the session's tab in front: a permission request and a finished turn leave the island collapsed. With another tab or app in front: the island opens.
+- Enter full screen in any app: the island is gone in that Space and back in the others.
+- Dismiss a finished row; wait out the 30 minutes for another.
+- Turn shortcuts on: both combinations answer the marked card and nothing else; with the island collapsed or hidden they do nothing; the keys reach other apps when no card is open.
 
 ## 8. References
 
@@ -258,6 +299,24 @@ Claude Code documentation, read 2026-12-30:
 - Plugin CLI: https://code.claude.com/docs/en/plugins/cli-reference
 - Plugin loading: https://code.claude.com/docs/en/plugins/loading
 - Marketplaces: https://code.claude.com/docs/en/plugin-marketplaces
+
+Terminal scripting, read 2026-12-30:
+
+- iTerm2 scripting: https://iterm2.com/documentation-scripting.html (`tty` of a session, `select` on session, tab, and window, `current window`, `current session`, `windows`, `tabs`, `sessions`). The site's navigation labels AppleScript support "Deprecated".
+- Terminal.app scripting dictionary: `/System/Applications/Utilities/Terminal.app/Contents/Resources/Terminal.sdef` (`tty` and `selected` of a tab, `frontmost` of a window, `selected tab` of a window).
+- Ghostty scripting dictionary: `Ghostty.sdef` inside Ghostty.app 1.4.0 (`focus`, `tty` of a terminal, `front window`, `selected tab`, `focused terminal`).
+- VS Code command line and URLs: https://code.visualstudio.com/docs/configure/command-line
+- tmux 3.6a manual page, tmux(1): `display-message -p -t`, `pane_active`, `window_active_clients_list`.
+
+Apple documentation, read 2026-12-30:
+
+- `fullScreenAuxiliary` ("The window displays on the same space as the full screen window."): https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/fullscreenauxiliary
+- `canJoinAllSpaces`: https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct/canjoinallspaces
+- `NSEvent.addGlobalMonitorForEvents` (key events need Accessibility; events cannot be stopped): https://developer.apple.com/documentation/appkit/nsevent/addglobalmonitorforevents(matching:handler:)
+- `NSWindow.occlusionState`: https://developer.apple.com/documentation/appkit/nswindow/occlusionstate-swift.property
+- `NSWindow.isOnActiveSpace`: https://developer.apple.com/documentation/appkit/nswindow/isonactivespace
+- `NSWorkspace.frontmostApplication`: https://developer.apple.com/documentation/appkit/nsworkspace/frontmostapplication
+- `RegisterEventHotKey`: the comment in `CarbonEvents.h` of the macOS SDK (HIToolbox). Its web page could not be read (HTTP 404).
 
 ## 9. Unverified points
 
@@ -272,13 +331,17 @@ Still open. The documentation was silent or could not be read in full on these:
 1. Field names of the `Notification`, `Stop`, `SubagentStart`, and `SubagentStop` payloads. The row summary depends on `prompt` and `last_assistant_message`.
 2. Whether answering in the terminal while a card is pending cancels the hook, which is what removes the card.
 3. What Claude Code does when a `PermissionRequest` hook times out (the design assumes the normal prompt follows).
-4. Whether the Ghostty tab jump works: it depends on the hook capturing the right tty (the row's tooltip shows what was captured), on `whose tty is` being accepted by Ghostty, and on the Automation permission prompt appearing for an app run from a terminal. The tmux pane jump was not exercised in the first test (the session ran in a plain tab).
+4. Whether the tab jumps work. All three depend on the hook capturing the right tty (the row's tooltip shows what was captured) and on the Automation permission prompt appearing for an app run from a terminal. Ghostty: whether `whose tty is` is accepted. iTerm2: the script was written from the documentation and could not even be compiled here, because iTerm2 is not installed; the bundle identifier `com.googlecode.iterm2` was not found in the documentation and comes from common knowledge (if it is wrong, iTerm2 gets the app-level jump). Terminal.app: the script compiles against the dictionary but was never run. The tmux pane jump was not exercised in the first test (the session ran in a plain tab).
 5. Whether hooks inherit `TERM_PROGRAM`, `TMUX`, `TMUX_PANE`, and `ITERM_SESSION_ID` (documented only as "inherit the parent environment").
 6. Whether the hook's parent is the agent process or an intermediate shell, and whether the rule in 4.3 finds the agent process for both native and npm installs.
 7. The output format of `claude plugin list --json`. Doctor only checks that it contains `skerry@skerry`.
 8. Whether `AskUserQuestion` reaches the app as a `PermissionRequest`, a `Notification`, or neither.
 9. Whether opening an already-running terminal app through the workspace ever creates a new window (hard rule 5).
-10. Motion. The still states are checked with snapshot mode. The open and close animation was accepted on a real screen (2026-12-30). The finished note appearing and scrolling content can only be judged on a real screen and are not yet confirmed.
+10. Staying closed for a watched session, as a whole: never run. In particular: whether each terminal answers the front-tab question as written; whether tmux client names in `window_active_clients_list` are tty paths and how the list is separated (the manual says only "List of clients viewing this window"; anything else parses as "not looking", so the island opens as before); whether the permission question at the first check is acceptable in practice.
+11. Whether leaving out `fullScreenAuxiliary` hides a `canJoinAllSpaces` panel at this window level in a full-screen Space. Apple's page describes only what the flag adds.
+12. Keyboard shortcuts, as a whole: never run. In particular: that `RegisterEventHotKey` needs no Accessibility or Input Monitoring permission (the SDK header does not mention permissions); that macOS lets an app register Control-Option-Command-Return and Control-Option-Command-Escape; that `isOnActiveSpace` or the panel's occlusion state says "no" when the panel is hidden in a full-screen Space (if both wrongly say "yes", a shortcut could answer a card the user cannot see; if either wrongly says "no" on a normal Space, the shortcuts never act).
+13. The look of the dismiss button and of the shortcut line on a real screen. The dismiss button is in the snapshots; the shortcut line is not, because snapshot mode registers no shortcuts.
+14. Motion. The still states are checked with snapshot mode. The open and close animation was accepted on a real screen (2026-12-30). The finished note appearing and scrolling content can only be judged on a real screen and are not yet confirmed.
 
 ## 10. Decisions
 

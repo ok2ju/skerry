@@ -29,6 +29,17 @@ struct SetupView: View {
                            isOn: Binding(get: { model.openOnHover }, set: { model.openOnHover = $0 }))
                     Toggle("Show a short note when a session finishes",
                            isOn: Binding(get: { model.peekWhenFinished }, set: { model.peekWhenFinished = $0 }))
+                    Toggle("Stay closed while you are looking at the session's terminal",
+                           isOn: Binding(get: { model.quietWhenWatching }, set: { model.quietWhenWatching = $0 }))
+                    Toggle("Hide over full-screen apps",
+                           isOn: Binding(get: { model.hideOverFullScreen }, set: { model.hideOverFullScreen = $0 }))
+                    Toggle("Remove finished sessions from the list after 30 minutes",
+                           isOn: Binding(get: { model.archiveFinished }, set: { model.archiveFinished = $0 }))
+                    Toggle("Allow and deny from the keyboard",
+                           isOn: Binding(get: { model.approveByKeyboard }, set: { model.approveByKeyboard = $0 }))
+                    Text("\(Hotkeys.allowLabel) allows and \(Hotkeys.denyLabel) denies the card that shows these keys. They work only while that card is open on screen.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(4)

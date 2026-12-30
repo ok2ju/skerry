@@ -12,18 +12,43 @@ struct Doctor: Equatable {
 /// Owns every session. State changes only here, and only from a hook event, a closed connection, or a process exit.
 @MainActor @Observable
 final class AppModel {
-    private(set) var sessions: [Session] = []
-    private(set) var expanded = false
+    private(set) var sessions: [Session] = [] { didSet { syncShortcuts() } }
+    private(set) var expanded = false { didSet { syncShortcuts() } }
     /// A session that just finished, shown for a few seconds under the collapsed island.
     private(set) var peekID: String?
+    /// The request a keyboard shortcut would answer now. Nil whenever shortcuts cannot act. Its card shows the combinations.
+    private(set) var shortcutTarget: ShortcutTarget?
     var metrics = IslandMetrics()
 
-    var openOnHover = UserDefaults.standard.object(forKey: "openOnHover") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(openOnHover, forKey: "openOnHover") }
+    // Settings. Each is read once in init and saved when it changes.
+    var openOnHover: Bool { didSet { defaults?.set(openOnHover, forKey: "openOnHover") } }
+    var peekWhenFinished: Bool { didSet { defaults?.set(peekWhenFinished, forKey: "peekWhenFinished") } }
+    var quietWhenWatching: Bool { didSet { defaults?.set(quietWhenWatching, forKey: "quietWhenWatching") } }
+    var hideOverFullScreen: Bool {
+        didSet {
+            defaults?.set(hideOverFullScreen, forKey: "hideOverFullScreen")
+            onHideOverFullScreenChange?(hideOverFullScreen)
+        }
     }
-    var peekWhenFinished = UserDefaults.standard.object(forKey: "peekWhenFinished") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(peekWhenFinished, forKey: "peekWhenFinished") }
+    var archiveFinished: Bool { didSet { defaults?.set(archiveFinished, forKey: "archiveFinished") } }
+    /// Off unless the user turns it on: no key press can allow anything by default.
+    var approveByKeyboard: Bool {
+        didSet {
+            defaults?.set(approveByKeyboard, forKey: "approveByKeyboard")
+            syncShortcuts()
+        }
     }
+
+    /// How long a finished row stays before it removes itself.
+    static let archiveDelay: TimeInterval = 30 * 60
+    static let denied = Decision(.deny, message: "Denied from Skerry")
+
+    /// Set by the island's controller, which owns the panel.
+    @ObservationIgnored var onHideOverFullScreenChange: ((Bool) -> Void)?
+    /// Whether the user can see the island right now. False until a panel exists, so a shortcut can never answer unseen.
+    @ObservationIgnored var islandIsVisible: () -> Bool = { false }
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let hotkeys = Hotkeys()
 
     @ObservationIgnored private var hoverWork: DispatchWorkItem?
     @ObservationIgnored private var peekWork: DispatchWorkItem?
@@ -44,6 +69,20 @@ final class AppModel {
     }
 
     // MARK: Lifecycle
+
+    /// `defaults` is nil in snapshot mode: every setting takes its default and nothing is saved.
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
+        func stored(_ key: String, _ fallback: Bool) -> Bool { defaults?.object(forKey: key) as? Bool ?? fallback }
+        openOnHover = stored("openOnHover", true)
+        peekWhenFinished = stored("peekWhenFinished", true)
+        quietWhenWatching = stored("quietWhenWatching", true)
+        hideOverFullScreen = stored("hideOverFullScreen", true)
+        archiveFinished = stored("archiveFinished", true)
+        approveByKeyboard = stored("approveByKeyboard", false)
+        hotkeys.onPress = { [weak self] kind in self?.shortcut(kind) }
+        hotkeys.onFailure = { [weak self] reason in self?.commandLog += "Keyboard shortcuts are off: \(reason)\n" }
+    }
 
     func start() {
         do {
@@ -89,11 +128,12 @@ final class AppModel {
         switch decoded.event {
         case .permissionRequested:
             requestOwner[id] = key
-            setExpanded(true)   // needs the user: open and stay open
+            announce(key)   // needs the user: open and stay open
         case .inputNeeded where session.needsUser:
-            setExpanded(true)
+            announce(key)
         case .turnEnded where !decoded.isSubagent, .turnFailed where !decoded.isSubagent:
-            showPeek(key)
+            announce(key)
+            scheduleArchive(session)
         default:
             break
         }
@@ -129,7 +169,27 @@ final class AppModel {
         watchers.removeValue(forKey: key)?.source.cancel()
         sessions.removeAll { $0.id == key }
         if peekID == key { peekID = nil }
-        collapseIfIdle()
+        // A quiet row that leaves must not close an island the pointer is on.
+        if session.needsUser || sessions.isEmpty { collapseIfIdle() }
+    }
+
+    /// The "×" on a finished or failed row. The agent session is untouched; its next event brings the row back.
+    func dismiss(_ key: String) {
+        if sessions.first(where: { $0.id == key })?.canDismiss == true { remove(key) }
+    }
+
+    /// Removes a finished row after `archiveDelay` unless the session did anything since.
+    /// One delayed action per finished turn; nothing repeats and nothing is stored.
+    private func scheduleArchive(_ session: Session) {
+        guard archiveFinished, let stamp = session.finishedAt else { return }
+        let key = session.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.archiveDelay) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.archiveFinished,
+                      self.sessions.first(where: { $0.id == key })?.canArchive(finishedAt: stamp) == true else { return }
+                self.remove(key)
+            }
+        }
     }
 
     /// Ends the session when its agent process exits. A kernel event, not a poll.
@@ -182,6 +242,44 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? 0.06 : 0.3), execute: work)
     }
 
+    /// Opens the island for a session that needs the user, or shows the finished note, unless the user is
+    /// already looking at that session's terminal.
+    private func announce(_ key: String) {
+        guard let terminal = sessions.first(where: { $0.id == key })?.terminal else { return }
+        // The terminal is asked only when its app is in front and it can be asked; otherwise nothing is spent.
+        guard quietWhenWatching, let bundleID = terminal.bundleID, let script = TerminalTarget.tabScripts[bundleID],
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID else {
+            show(key)
+            return
+        }
+        Task {
+            if await !isWatching(terminal, frontTab: script.front) { show(key) }
+        }
+    }
+
+    /// Reads the session again: it may have changed while the terminal was asked.
+    private func show(_ key: String) {
+        guard let session = sessions.first(where: { $0.id == key }) else { return }
+        if session.needsUser { setExpanded(true) } else if session.canDismiss { showPeek(key) }
+    }
+
+    /// True only when the terminal's front tab is certainly the session's. Any failure means "not looking",
+    /// and the island then behaves as if this check did not exist.
+    private func isWatching(_ terminal: TerminalInfo, frontTab script: [String]) async -> Bool {
+        var ttys = [terminal.tty].compactMap { $0 }
+        // Inside tmux the tab belongs to a tmux client, and the pane must be the one that client shows (tmux(1), FORMATS).
+        if let pane = terminal.tmuxPane {
+            guard TerminalTarget.isTmuxPane(pane), let socket = terminal.tmuxSocket, let tmux = locateTool("tmux") else { return false }
+            let answer = await runTool(tmux, ["-S", socket, "display-message", "-p", "-t", pane,
+                                              "#{pane_active} #{window_active_clients_list}"])
+            ttys = answer.status == 0 ? TerminalTarget.tmuxClientsShowingPane(answer.output) : []
+        }
+        guard !ttys.isEmpty else { return false }
+        let front = await runTool(osascript, TerminalTarget.osascriptArguments(script))
+        if front.status != 0 { commandLog += "Front tab check failed: \(front.output)\n" }
+        return front.status == 0 && TerminalTarget.isFrontTab(front.output, among: ttys)
+    }
+
     /// One short note that a session finished. A single delayed dismissal, not a repeating timer.
     private func showPeek(_ key: String) {
         guard peekWhenFinished, !expanded else { return }
@@ -198,18 +296,18 @@ final class AppModel {
     /// Never opens a new window: an unknown terminal is a no-op.
     func jump(to session: Session) {
         let terminal = session.terminal
-        if let bundleID = terminal.bundleID,
-           let url = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL {
+        let app = terminal.bundleID.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }
+        if let url = app?.bundleURL {
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             NSWorkspace.shared.openApplication(at: url, configuration: configuration)
         }
-        Task { await focusTab(terminal) }
+        Task { await focusTab(terminal, appIsRunning: app != nil) }
         collapseIfIdle()
     }
 
     /// Each step is skipped when its input is missing or malformed; the app is already in front by then.
-    private func focusTab(_ terminal: TerminalInfo) async {
+    private func focusTab(_ terminal: TerminalInfo, appIsRunning: Bool) async {
         var tty = terminal.tty
         // Inside tmux: show the pane, then treat the tmux client's terminal as the tab to show.
         // `switch-client -t %pane` changes session, window and pane (tmux(1)); the two selects still apply with no client attached.
@@ -223,19 +321,32 @@ final class AppModel {
             if result.status != 0 { commandLog += "tmux jump failed: \(result.output)\n" }
             tty = client
         }
-        // Ghostty's scripting dictionary has `focus` for a terminal and a `tty` property on it (Ghostty.sdef, 1.4.0).
-        // The tty travels as an argument, never inside the script text.
-        if terminal.bundleID == "com.mitchellh.ghostty", let tty, TerminalTarget.isDevicePath(tty) {
-            let result = await runTool(URL(fileURLWithPath: "/usr/bin/osascript"), [
-                "-e", "on run argv",
-                "-e", "with timeout of 3 seconds",
-                "-e", "tell application id \"com.mitchellh.ghostty\" to focus (first terminal whose tty is (item 1 of argv))",
-                "-e", "end timeout",
-                "-e", "end run",
-                tty,
-            ])
-            if result.status != 0 { commandLog += "Ghostty tab jump failed for \(tty): \(result.output)\n" }
+        // The terminal shows the tab whose tty this is. The script is a constant from the terminal's own scripting
+        // dictionary, and the tty travels as an argument. Addressing an app that is not running would launch it,
+        // and a launch opens a window, so the script runs only for a running app.
+        if appIsRunning, let bundleID = terminal.bundleID, let script = TerminalTarget.tabScripts[bundleID],
+           let tty, TerminalTarget.isDevicePath(tty) {
+            let result = await runTool(osascript, TerminalTarget.osascriptArguments(script.focus, tty: tty))
+            if result.status != 0 { commandLog += "Tab jump failed for \(tty) in \(bundleID): \(result.output)\n" }
         }
+    }
+
+    // MARK: Keyboard shortcuts
+
+    /// Works out which request a shortcut would answer, and registers the key combinations only while there is one.
+    private func syncShortcuts() {
+        let pending = approveByKeyboard && expanded ? sessions.flatMap(\.pending).map(\.id) : []
+        var target = ShortcutTarget.next(after: shortcutTarget, pending: pending, now: Date())
+        if !hotkeys.setActive(target != nil) { target = nil }   // not registered: no card may show the combinations
+        if shortcutTarget != target { shortcutTarget = target }
+    }
+
+    /// A key combination was pressed. It answers the marked card only, only while the island is open and on
+    /// screen, and not in that card's first second as the target.
+    private func shortcut(_ kind: Decision.Kind) {
+        guard approveByKeyboard, expanded, islandIsVisible(),
+              let target = shortcutTarget, target.isArmed(at: Date()) else { return }
+        answer(target.id, kind == .allow ? Decision(.allow) : Self.denied)
     }
 
     // MARK: Plugin and Doctor
@@ -305,6 +416,8 @@ enum ClaudeCLI {
             .map { URL(fileURLWithPath: $0) }
     }
 }
+
+let osascript = URL(fileURLWithPath: "/usr/bin/osascript")
 
 /// Finds a command-line tool in the usual install folders. A GUI app has no shell PATH to consult.
 func locateTool(_ name: String) -> URL? {
