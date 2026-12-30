@@ -2,7 +2,7 @@
 
 A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
 
-Status: milestones 1 to 4 (Claude Code, Codex, Cursor, and OpenCode). Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
+Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a release script, a Homebrew cask, and a "Check for updates" button; no release has been made yet, so there is nothing to install with Homebrew, and the signing, notarization, and Homebrew steps have never been run ([docs/release.md](docs/release.md) says exactly which). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
 
@@ -34,7 +34,9 @@ To check the look without launching the app, draw the island with sample session
 swift run Skerry --snapshot /tmp/skerry-snapshots
 ```
 
-Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin.
+Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin. In `Skerry.app` the two sit together in `Contents/MacOS`.
+
+`swift run Skerry --version` prints the version and exits.
 
 On first launch a window lists what installing does. There is one Install button per agent.
 
@@ -85,14 +87,49 @@ In the menu bar item, under "Settings and Doctor…":
 
 A click on a row brings its terminal to the front: the exact tab in Ghostty, iTerm2, and Terminal.app, the exact pane in tmux, and the app only for VS Code and its forks, for Cursor sessions, and for OpenCode sessions.
 
+## Updates
+
+Skerry does not update itself and does not look for updates on its own. In the settings window, **Check for updates** sends one request to GitHub (`api.github.com`, the latest release of this repository) when you click it, and says whether a newer version exists. It sends no credentials and nothing about you or your sessions, and it downloads and installs nothing. It is the only network request Skerry makes. If the check fails, the line next to the button says so and nothing else happens.
+
+Once a release exists, the way to install and update is Homebrew:
+
+```sh
+brew tap ok2ju/tap
+brew install ok2ju/tap/skerry
+brew upgrade skerry
+```
+
+Before you uninstall, click "Remove everything" in Skerry's settings: Homebrew cannot remove the plugins that Claude Code and Codex recorded. `brew uninstall --zap skerry` then also removes Skerry's folder, the OpenCode plugin file, and the settings.
+
+## Releasing
+
+[docs/release.md](docs/release.md) is the guide: prerequisites, one-time setup, the commands in order, how to check the result, and how to publish the cask. In short:
+
+```sh
+scripts/release.sh all "Developer ID Application: Your Name (TEAMID)" <notarytool keychain profile>
+```
+
+builds a universal `Skerry.app`, signs it with the hardened runtime, has Apple notarize it, and writes `dist/Skerry-<version>.zip` and the version and checksum in `Casks/skerry.rb`. The script holds no secret: it is given the names of your signing identity and of your `notarytool` keychain profile. The version is written in one place, `AppVersion.current` in `Sources/SkerryCore/Update.swift`.
+
+To look at the bundle without a Developer ID, build first and sign ad hoc:
+
+```sh
+scripts/release.sh build
+scripts/release.sh bundle
+scripts/release.sh sign -
+```
+
 ## Layout
 
 | Path | Role |
 |---|---|
-| `Sources/SkerryCore` | Envelope types, the list of agents (`Agent.swift`), one payload decoder per agent with its plugin or hook lines (`Claude.swift`, `Codex.swift`, `Cursor.swift`, `OpenCode.swift`), the shared session state reducer, bridge socket. No AppKit. |
+| `Sources/SkerryCore` | Envelope types, the list of agents (`Agent.swift`), one payload decoder per agent with its plugin or hook lines (`Claude.swift`, `Codex.swift`, `Cursor.swift`, `OpenCode.swift`), the shared session state reducer, bridge socket, the version and the update check's logic (`Update.swift`). No AppKit. |
 | `Sources/skerry-hook` | The executable the agents' hooks run (`skerry-hook claude`, `codex`, `cursor`, `opencode`; for OpenCode it is started by Skerry's plugin). Forwards one event; waits for a decision only on permission requests. |
 | `Sources/Skerry` | The app: notch panel, session list, approval card, terminal jump, keyboard shortcuts, settings and Doctor window. |
 | `Tests/SkerryCoreTests` | Swift Testing suite for the core. |
+| `scripts/release.sh` | Build, bundle, sign, notarize, package. `scripts/Info.plist` and `scripts/Skerry.entitlements` are the bundle's property list and the app's one entitlement. |
+| `Casks/skerry.rb` | The Homebrew cask, to be copied into the tap repository. Its `sha256` is a marker until the first release. |
+| `docs/release.md` | How to make a release. |
 
 ## Licence
 
