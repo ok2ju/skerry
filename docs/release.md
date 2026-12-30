@@ -4,18 +4,19 @@ How to publish a version of Skerry so that it installs with Homebrew. Skerry is 
 
 ## What has been run, and what has not
 
-This guide was written without a tap repository, a tag, or a published release, in a sandbox where `brew` cannot build or install. Read it with that in mind.
+This guide was written without a tap repository on GitHub, a tag, or a published release. Read it with that in mind.
 
 | Step | State |
 |---|---|
 | `ruby -c Formula/skerry.rb` | Run. The syntax is accepted. |
-| `brew style`, `brew audit` | Never run. |
-| `brew install`, with or without `--HEAD` | Never run. Whether `swift build` works inside Homebrew's build sandbox is not known. |
-| `brew services start skerry` | Never run. Skerry has only been started with `swift run Skerry`. |
+| `brew style`, `brew audit --formula --strict`, `brew test` | Run by the owner on the local tap (2026-12-30). Nothing raised. |
+| `brew install --HEAD` from a local tap | Run once (2026-12-30), from the clone on disk. It built and installed `skerry` and `skerry-hook`; `skerry --version` printed `0.1.0`; the programs carry no quarantine mark. |
+| `brew install` of a release, without `--HEAD` | Never run. There is no release. |
+| `brew services start skerry` | Run by the owner (2026-12-30): island with no Dock icon and no Gatekeeper warning, Claude Code sessions and approval cards, tab jump, "Quit" stays quit, back after login. |
 | The tag, the GitHub release, the tap repository | Do not exist yet. |
 | "Check for updates" against a real release | Never run. |
 
-Expect to fix something the first time. Section 9 of the spec lists the open points by number (55 to 66).
+The steps that need GitHub have not run, so expect to fix something there. Section 9 of the spec lists the open points by number (55 to 66).
 
 ## Prerequisites
 
@@ -38,7 +39,13 @@ brew install --HEAD ok2ju/tap/skerry
 brew test skerry
 ```
 
-`--HEAD` builds the `main` branch from GitHub, so push what you want to try first. Then start it and look:
+`--HEAD` builds the `main` branch from GitHub, so push what you want to try first. While the repository is private, Homebrew cannot clone it. Point the tap's copy at the clone on disk instead; `using: :git` is needed, because Homebrew chooses git by itself only for an `https` address:
+
+```sh
+sed -i '' "s#\"https://github.com/ok2ju/skerry.git\"#\"file://$PWD/.git\", using: :git#" "$(brew --repository ok2ju/tap)/Formula/skerry.rb"
+```
+
+Run it from this repository's folder, and copy the formula again before a release so that the tap has the GitHub address. Then start Skerry and look:
 
 ```sh
 skerry --version
