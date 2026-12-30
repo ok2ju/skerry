@@ -130,13 +130,54 @@ func event(_ name: String, _ extra: String = "") -> String {
         #expect(ClaudePayload.decode(payload("[1,2]"), requestID: UUID()) == nil)
     }
 
-    @Test func otherToolsShowTheirInputAsJSON() {
-        let decoded = ClaudePayload.decode(payload(event("PermissionRequest", #","tool_name":"WebFetch","tool_input":{"url":"https://example.com/a"}"#)), requestID: UUID())
-        guard case .permissionRequested(_, let request)? = decoded?.event else {
-            Issue.record("expected a permission request")
-            return
-        }
-        #expect(request.detail.contains(#""url" : "https://example.com/a""#))
+    func request(_ tool: String, _ input: String) -> ToolRequest? {
+        let decoded = ClaudePayload.decode(payload(event("PermissionRequest", #","tool_name":"\#(tool)","tool_input":\#(input)"#)), requestID: UUID())
+        guard case .permissionRequested(_, let request)? = decoded?.event else { return nil }
+        return request
+    }
+
+    @Test func cardsDescribeTheToolInTheUsersWords() {
+        let bash = request("Bash", #"{"command":"npm test","description":"Run the unit tests"}"#)
+        #expect(bash?.title == "Run command")
+        #expect(bash?.detail == "npm test")
+        #expect(bash?.note == "Run the unit tests")
+
+        let edit = request("Edit", #"{"file_path":"/tmp/a.txt","old_string":"cat","new_string":"dog"}"#)
+        #expect(edit?.title == "Edit file")
+        #expect(edit?.detail == "/tmp/a.txt")
+        #expect(edit?.removed == "cat")
+        #expect(edit?.added == "dog")
+
+        let write = request("Write", #"{"file_path":"/tmp/b.txt","content":"hello"}"#)
+        #expect(write?.title == "Write file")
+        #expect(write?.added == "hello")
+        #expect(write?.removed == nil)
+
+        #expect(request("WebFetch", #"{"url":"https://example.com/a","prompt":"summarise"}"#)?.detail == "https://example.com/a")
+        #expect(request("WebSearch", #"{"query":"swift testing"}"#)?.detail == "swift testing")
+    }
+
+    @Test func unknownToolsShowTheirNameAndInputAsJSON() {
+        let other = request("mcp__db__query", #"{"sql":"select 1"}"#)
+        #expect(other?.title == "mcp__db__query")
+        #expect(other?.detail.contains(#""sql" : "select 1""#) == true)
+    }
+
+    @Test func veryLongFileContentIsClippedForDisplay() {
+        let long = String(repeating: "x", count: 10_000)
+        #expect(request("Write", #"{"file_path":"/tmp/c.txt","content":"\#(long)"}"#)?.added?.count == 4002)
+    }
+
+    @Test func promptAndReplyAreKeptForTheRow() {
+        var session = step(nil, event("UserPromptSubmit", #","prompt":"add tests for the tokenizer""#))
+        #expect(session?.lastPrompt == "add tests for the tokenizer")
+        #expect(session?.finishedAt == nil)
+        session = step(session, event("Stop", #","last_assistant_message":"Added 12 tests.""#))
+        #expect(session?.lastReply == "Added 12 tests.")
+        #expect(session?.finishedAt == Date(timeIntervalSince1970: 0))
+        session = step(session, event("UserPromptSubmit"))
+        #expect(session?.finishedAt == nil)
+        #expect(session?.lastPrompt == "add tests for the tokenizer")   // an event without text keeps the last one
     }
 
     @Test func nonASCIIPathsSurviveARoundTrip() throws {
@@ -158,11 +199,29 @@ func event(_ name: String, _ extra: String = "") -> String {
         #expect(text(Decision(.passthrough)) == nil)
     }
 
+    @Test func jumpTargetsAreValidatedBeforeUse() {
+        #expect(TerminalTarget.isTmuxPane("%26"))
+        #expect(!TerminalTarget.isTmuxPane("%"))
+        #expect(!TerminalTarget.isTmuxPane("%1; kill-server"))
+        #expect(!TerminalTarget.isTmuxPane("26"))
+        #expect(TerminalTarget.isDevicePath("/dev/ttys003"))
+        #expect(!TerminalTarget.isDevicePath("/dev/"))
+        #expect(!TerminalTarget.isDevicePath("/dev/../etc/passwd"))
+        #expect(!TerminalTarget.isDevicePath("/dev/ttys003\" then"))
+    }
+
+    @Test func mostRecentTmuxClientWins() {
+        #expect(TerminalTarget.mostRecentTmuxClient("1767090000 /dev/ttys001\n1767090200 /dev/ttys004\n1767090100 /dev/ttys002\n") == "/dev/ttys004")
+        #expect(TerminalTarget.mostRecentTmuxClient("") == nil)   // no client attached
+        #expect(TerminalTarget.mostRecentTmuxClient("garbage\n12 not-a-device\n") == nil)
+    }
+
     @Test func terminalInfoReadsTheHookEnvironment() {
-        let info = TerminalInfo(environment: ["__CFBundleIdentifier": "com.mitchellh.ghostty", "TERM_PROGRAM": "ghostty",
-                                              "TMUX_PANE": "%3", "ITERM_SESSION_ID": "w0t1p0"], tty: "/dev/ttys003")
-        #expect(info == TerminalInfo(bundleID: "com.mitchellh.ghostty", termProgram: "ghostty", tty: "/dev/ttys003",
-                                     tmuxPane: "%3", itermSession: "w0t1p0"))
+        let info = TerminalInfo(environment: ["__CFBundleIdentifier": "com.mitchellh.ghostty", "TERM_PROGRAM": "tmux",
+                                              "TMUX": "/private/tmp/tmux-502/default,4242,0", "TMUX_PANE": "%3",
+                                              "ITERM_SESSION_ID": "w0t1p0"], tty: "/dev/ttys003")
+        #expect(info == TerminalInfo(bundleID: "com.mitchellh.ghostty", termProgram: "tmux", tty: "/dev/ttys003",
+                                     tmuxPane: "%3", tmuxSocket: "/private/tmp/tmux-502/default", itermSession: "w0t1p0"))
         #expect(TerminalInfo(environment: [:], tty: nil) == TerminalInfo())
     }
 }

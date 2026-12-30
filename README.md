@@ -22,6 +22,18 @@ swift test
 swift run Skerry
 ```
 
+With the Command Line Tools and no Xcode, `swift test` can fail with `plugin for module 'TestingMacros' not found`. The plugin is installed but Swift Package Manager does not pass its folder. Pass it yourself:
+
+```sh
+swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+```
+
+To check the look without launching the app, draw the island with sample sessions into PNG files:
+
+```sh
+swift run Skerry --snapshot /tmp/skerry-snapshots
+```
+
 Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin.
 
 On first launch a window lists what installing does. Click **Install Claude Code plugin**, then restart running Claude Code sessions (or run `/reload-plugins` in them).

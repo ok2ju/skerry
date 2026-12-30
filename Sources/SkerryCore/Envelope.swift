@@ -62,14 +62,17 @@ public struct TerminalInfo: Codable, Sendable, Equatable {
     public var termProgram: String?
     public var tty: String?
     public var tmuxPane: String?
+    /// The tmux server's socket, needed to address it from outside tmux.
+    public var tmuxSocket: String?
     public var itermSession: String?
 
     public init(bundleID: String? = nil, termProgram: String? = nil, tty: String? = nil,
-                tmuxPane: String? = nil, itermSession: String? = nil) {
+                tmuxPane: String? = nil, tmuxSocket: String? = nil, itermSession: String? = nil) {
         self.bundleID = bundleID
         self.termProgram = termProgram
         self.tty = tty
         self.tmuxPane = tmuxPane
+        self.tmuxSocket = tmuxSocket
         self.itermSession = itermSession
     }
 
@@ -78,6 +81,8 @@ public struct TerminalInfo: Codable, Sendable, Equatable {
                   termProgram: environment["TERM_PROGRAM"],
                   tty: tty,
                   tmuxPane: environment["TMUX_PANE"],
+                  // TMUX is "socket-path,server-pid,session-index".
+                  tmuxSocket: environment["TMUX"]?.split(separator: ",").first.map(String.init),
                   itermSession: environment["ITERM_SESSION_ID"])
     }
 }

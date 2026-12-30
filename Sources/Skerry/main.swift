@@ -48,6 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > flag + 1 {
+    Snapshot.run(into: URL(fileURLWithPath: CommandLine.arguments[flag + 1]))
+    exit(0)
+}
+
 let delegate = AppDelegate()
 NSApplication.shared.delegate = delegate
 NSApplication.shared.setActivationPolicy(.accessory)   // no Dock icon

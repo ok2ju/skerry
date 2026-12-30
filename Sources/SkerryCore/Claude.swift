@@ -9,12 +9,12 @@ public enum ClaudePayload {
         let event: SessionEvent
         switch name {
         case "SessionStart": event = .sessionStart
-        case "UserPromptSubmit": event = .promptSubmitted
+        case "UserPromptSubmit": event = .promptSubmitted(payload["prompt"]?.string.map(clip))
         case "PermissionRequest":
             event = .permissionRequested(id: requestID, toolRequest(payload))
         // Only input-needed notification types are registered (see ClaudePlugin), so any that arrives counts.
         case "Notification": event = .inputNeeded(payload["message"]?.string)
-        case "Stop": event = .turnEnded
+        case "Stop": event = .turnEnded(payload["last_assistant_message"]?.string.map(clip))
         case "StopFailure": event = .turnFailed
         case "Interrupt": event = .interrupted
         case "SubagentStart": event = .subagentStarted
@@ -29,11 +29,41 @@ public enum ClaudePayload {
                             event: event)
     }
 
+    /// Text kept for display only. A written file can be megabytes; the card shows its start.
+    private static func clip(_ text: String) -> String {
+        text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
+    }
+
     private static func toolRequest(_ payload: JSONValue) -> ToolRequest {
         let tool = payload["tool_name"]?.string ?? "Tool"
         let input = payload["tool_input"] ?? .null
-        let detail = input["command"]?.string ?? input["file_path"]?.string ?? input.prettyPrinted
-        return ToolRequest(toolName: tool, detail: detail, agentType: payload["agent_type"]?.string)
+        let path = input["file_path"]?.string
+        var request = ToolRequest(toolName: tool,
+                                  detail: input["command"]?.string ?? path ?? input.prettyPrinted,
+                                  agentType: payload["agent_type"]?.string)
+        switch tool {
+        case "Bash":
+            request.title = "Run command"
+            request.note = input["description"]?.string
+        case "Edit":
+            request.title = "Edit file"
+            request.removed = input["old_string"]?.string.map(clip)
+            request.added = input["new_string"]?.string.map(clip)
+        case "Write":
+            request.title = "Write file"
+            request.added = input["content"]?.string.map(clip)
+        case "Read":
+            request.title = "Read file"
+        case "WebFetch":
+            request.title = "Fetch page"
+            request.detail = input["url"]?.string ?? request.detail
+        case "WebSearch":
+            request.title = "Search the web"
+            request.detail = input["query"]?.string ?? request.detail
+        default:
+            break
+        }
+        return request
     }
 }
 

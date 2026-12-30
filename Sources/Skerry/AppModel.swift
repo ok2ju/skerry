@@ -13,8 +13,22 @@ struct Doctor: Equatable {
 @MainActor @Observable
 final class AppModel {
     private(set) var sessions: [Session] = []
-    var expanded = false
+    private(set) var expanded = false
+    /// A session that just finished, shown for a few seconds under the collapsed island.
+    private(set) var peekID: String?
     var metrics = IslandMetrics()
+
+    var openOnHover = UserDefaults.standard.object(forKey: "openOnHover") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(openOnHover, forKey: "openOnHover") }
+    }
+    var peekWhenFinished = UserDefaults.standard.object(forKey: "peekWhenFinished") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(peekWhenFinished, forKey: "peekWhenFinished") }
+    }
+
+    @ObservationIgnored private var hoverWork: DispatchWorkItem?
+    @ObservationIgnored private var peekWork: DispatchWorkItem?
+    /// False after a click closed the island under the pointer, until the pointer leaves; otherwise it would reopen at once.
+    @ObservationIgnored private var hoverArmed = true
     private(set) var doctor = Doctor()
     private(set) var busy = false
     private(set) var commandLog = ""
@@ -57,7 +71,7 @@ final class AppModel {
 
     // MARK: Events
 
-    private func receive(_ id: UUID, _ envelope: Envelope) {
+    func receive(_ id: UUID, _ envelope: Envelope) {
         guard envelope.agent == "claude",
               let decoded = ClaudePayload.decode(envelope.payload, requestID: id) else {
             server.reply(id, Decision(.passthrough))   // never leave a hook waiting on something we cannot show
@@ -71,16 +85,18 @@ final class AppModel {
             remove(key)
             return
         }
+        put(session)
         switch decoded.event {
         case .permissionRequested:
             requestOwner[id] = key
-            expanded = true   // needs the user: open and stay open
+            setExpanded(true)   // needs the user: open and stay open
         case .inputNeeded where session.needsUser:
-            expanded = true
+            setExpanded(true)
+        case .turnEnded where !decoded.isSubagent, .turnFailed where !decoded.isSubagent:
+            showPeek(key)
         default:
             break
         }
-        put(session)
         watch(session)
     }
 
@@ -90,7 +106,7 @@ final class AppModel {
               var session = sessions.first(where: { $0.id == key }) else { return }
         session.resolvePermission(id: id)
         put(session)
-        if !sessions.contains(where: \.needsUser) { expanded = false }
+        collapseIfIdle()
     }
 
     func answer(_ id: UUID, _ decision: Decision) {
@@ -112,7 +128,8 @@ final class AppModel {
         }
         watchers.removeValue(forKey: key)?.source.cancel()
         sessions.removeAll { $0.id == key }
-        if !sessions.contains(where: \.needsUser) { expanded = false }
+        if peekID == key { peekID = nil }
+        collapseIfIdle()
     }
 
     /// Ends the session when its agent process exits. A kernel event, not a poll.
@@ -129,19 +146,96 @@ final class AppModel {
 
     // MARK: Island actions
 
-    /// Collapses unless something still needs the user.
-    func collapseIfIdle() {
-        if !sessions.contains(where: \.needsUser) { expanded = false }
+    /// The view animates the change; see IslandRoot.
+    private func setExpanded(_ value: Bool) {
+        guard expanded != value else { return }
+        if value { peekID = nil }
+        expanded = value
     }
 
-    /// Brings the app that hosts the session to the front. Never opens a new window: an unknown terminal is a no-op.
-    func jump(to session: Session) {
-        guard let bundleID = session.terminal.bundleID,
-              let url = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL else { return }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+    func open() {
+        if !sessions.isEmpty { setExpanded(true) }
+    }
+
+    /// Collapses unless something still needs the user.
+    func collapseIfIdle() {
+        if !sessions.contains(where: \.needsUser) { setExpanded(false) }
+    }
+
+    /// A click on the island's own header.
+    func closeByClick() {
+        hoverArmed = false
         collapseIfIdle()
+    }
+
+    /// The pointer entered or left the island. Short delays tell intent from a pointer passing through.
+    func hoverChanged(_ inside: Bool) {
+        hoverWork?.cancel()
+        if !inside { hoverArmed = true }
+        guard openOnHover, hoverArmed || !inside else { return }
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                if inside { self?.open() } else { self?.collapseIfIdle() }
+            }
+        }
+        hoverWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (inside ? 0.06 : 0.3), execute: work)
+    }
+
+    /// One short note that a session finished. A single delayed dismissal, not a repeating timer.
+    private func showPeek(_ key: String) {
+        guard peekWhenFinished, !expanded else { return }
+        peekWork?.cancel()
+        peekID = key
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.peekID = nil }
+        }
+        peekWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+    }
+
+    /// Brings the session's terminal to the front, then its own tab and pane.
+    /// Never opens a new window: an unknown terminal is a no-op.
+    func jump(to session: Session) {
+        let terminal = session.terminal
+        if let bundleID = terminal.bundleID,
+           let url = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first?.bundleURL {
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: configuration)
+        }
+        Task { await focusTab(terminal) }
+        collapseIfIdle()
+    }
+
+    /// Each step is skipped when its input is missing or malformed; the app is already in front by then.
+    private func focusTab(_ terminal: TerminalInfo) async {
+        var tty = terminal.tty
+        // Inside tmux: show the pane, then treat the tmux client's terminal as the tab to show.
+        // `switch-client -t %pane` changes session, window and pane (tmux(1)); the two selects still apply with no client attached.
+        if let pane = terminal.tmuxPane, TerminalTarget.isTmuxPane(pane),
+           let socket = terminal.tmuxSocket, let tmux = locateTool("tmux") {
+            let clients = await runTool(tmux, ["-S", socket, "list-clients", "-F", "#{client_activity} #{client_tty}"])
+            let client = clients.status == 0 ? TerminalTarget.mostRecentTmuxClient(clients.output) : nil
+            var command = ["-S", socket, "select-window", "-t", pane, ";", "select-pane", "-t", pane]
+            if let client { command += [";", "switch-client", "-c", client, "-t", pane] }
+            let result = await runTool(tmux, command)
+            if result.status != 0 { commandLog += "tmux jump failed: \(result.output)\n" }
+            tty = client
+        }
+        // Ghostty's scripting dictionary has `focus` for a terminal and a `tty` property on it (Ghostty.sdef, 1.4.0).
+        // The tty travels as an argument, never inside the script text.
+        if terminal.bundleID == "com.mitchellh.ghostty", let tty, TerminalTarget.isDevicePath(tty) {
+            let result = await runTool(URL(fileURLWithPath: "/usr/bin/osascript"), [
+                "-e", "on run argv",
+                "-e", "with timeout of 3 seconds",
+                "-e", "tell application id \"com.mitchellh.ghostty\" to focus (first terminal whose tty is (item 1 of argv))",
+                "-e", "end timeout",
+                "-e", "end run",
+                tty,
+            ])
+            if result.status != 0 { commandLog += "Ghostty tab jump failed for \(tty): \(result.output)\n" }
+        }
     }
 
     // MARK: Plugin and Doctor
@@ -164,7 +258,7 @@ final class AppModel {
                 atPath: bundledHook.path, andPath: ClaudePlugin.hookBinary(in: Paths.marketplace).path)
         }
         if let cli {
-            let listing = await ClaudeCLI.run(cli, ["plugin", "list", "--json"])
+            let listing = await runTool(cli, ["plugin", "list", "--json"])
             result.pluginInstalled = listing.status == 0 && listing.output.contains(ClaudePlugin.installID)
         }
         doctor = result
@@ -194,7 +288,7 @@ final class AppModel {
     }
 
     private func runLogged(_ cli: URL, _ arguments: [String]) async {
-        let result = await ClaudeCLI.run(cli, arguments)
+        let result = await runTool(cli, arguments)
         commandLog += "$ claude \(arguments.joined(separator: " "))\n\(result.output)"
         if !result.output.hasSuffix("\n") { commandLog += "\n" }
         if result.status != 0 { commandLog += "exit \(result.status)\n" }
@@ -210,31 +304,39 @@ enum ClaudeCLI {
             .first { FileManager.default.isExecutableFile(atPath: $0) }
             .map { URL(fileURLWithPath: $0) }
     }
+}
 
-    static func run(_ executable: URL, _ arguments: [String]) async -> (status: Int32, output: String) {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                let process = Process()
-                process.executableURL = executable
-                process.arguments = arguments
-                // An npm install of Claude Code needs node, which a GUI app's PATH does not include.
-                var environment = ProcessInfo.processInfo.environment
-                environment["PATH"] = "\(executable.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-                process.environment = environment
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = pipe
-                process.standardInput = FileHandle.nullDevice
-                do {
-                    try process.run()
-                } catch {
-                    continuation.resume(returning: (-1, error.localizedDescription))
-                    return
-                }
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()   // before waiting, so a full pipe cannot deadlock
-                process.waitUntilExit()
-                continuation.resume(returning: (process.terminationStatus, String(decoding: data, as: UTF8.self)))
+/// Finds a command-line tool in the usual install folders. A GUI app has no shell PATH to consult.
+func locateTool(_ name: String) -> URL? {
+    ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map { "\($0)/\(name)" }
+        .first { FileManager.default.isExecutableFile(atPath: $0) }
+        .map { URL(fileURLWithPath: $0) }
+}
+
+/// Runs a tool with an argument list (no shell) and returns its exit status and combined output.
+func runTool(_ executable: URL, _ arguments: [String]) async -> (status: Int32, output: String) {
+    await withCheckedContinuation { continuation in
+        DispatchQueue.global().async {
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = arguments
+            // An npm install of Claude Code needs node, which a GUI app's PATH does not include.
+            var environment = ProcessInfo.processInfo.environment
+            environment["PATH"] = "\(executable.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+            process.environment = environment
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            process.standardInput = FileHandle.nullDevice
+            do {
+                try process.run()
+            } catch {
+                continuation.resume(returning: (-1, error.localizedDescription))
+                return
             }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()   // before waiting, so a full pipe cannot deadlock
+            process.waitUntilExit()
+            continuation.resume(returning: (process.terminationStatus, String(decoding: data, as: UTF8.self)))
         }
     }
 }

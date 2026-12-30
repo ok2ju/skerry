@@ -2,24 +2,38 @@ import Foundation
 
 public struct ToolRequest: Sendable, Equatable {
     public var toolName: String
-    /// Full text shown on the approval card: the command, the file path, or the tool input as JSON.
+    /// What the tool is about to do, in the user's words: "Run command", "Edit file".
+    public var title: String
+    /// The agent's own one-line reason, when it gave one.
+    public var note: String?
+    /// The command, the file path, the address, or the tool input as JSON.
     public var detail: String
+    /// For file changes: the text taken out and the text put in.
+    public var removed: String?
+    public var added: String?
     /// Set when a subagent asked.
     public var agentType: String?
 
-    public init(toolName: String, detail: String, agentType: String? = nil) {
+    public init(toolName: String, title: String? = nil, note: String? = nil, detail: String,
+                removed: String? = nil, added: String? = nil, agentType: String? = nil) {
         self.toolName = toolName
+        self.title = title ?? toolName
+        self.note = note
         self.detail = detail
+        self.removed = removed
+        self.added = added
         self.agentType = agentType
     }
 }
 
 public enum SessionEvent: Sendable, Equatable {
     case sessionStart
-    case promptSubmitted
+    /// Carries the prompt text.
+    case promptSubmitted(String?)
     case permissionRequested(id: UUID, ToolRequest)
     case inputNeeded(String?)
-    case turnEnded
+    /// Carries the agent's last message.
+    case turnEnded(String?)
     case turnFailed
     case interrupted
     case subagentStarted
@@ -65,6 +79,11 @@ public struct Session: Sendable, Equatable, Identifiable {
     public var pending: [Pending] = []
     public var subagents = 0
     public var inputMessage: String?
+    /// What the user last asked, and what the agent last said. Shown as the row's second line.
+    public var lastPrompt: String?
+    public var lastReply: String?
+    /// When the last turn ended or failed; nil while a turn runs.
+    public var finishedAt: Date?
     public let createdAt: Date
     public var lastEventAt: Date
 
@@ -140,16 +159,21 @@ public struct Session: Sendable, Equatable, Identifiable {
             if terminal != TerminalInfo() { session.terminal = terminal }
             // SessionStart also fires after compaction in the middle of a turn, so only a new session becomes idle.
             if isNew { session.base = .idle }
-        case .promptSubmitted:
+        case .promptSubmitted(let prompt):
             session.base = .running
             session.inputMessage = nil
+            session.finishedAt = nil
+            if let prompt, !prompt.isEmpty { session.lastPrompt = prompt }
         case .inputNeeded(let message):
             session.base = .needsInput
             session.inputMessage = message
-        case .turnEnded:
+        case .turnEnded(let reply):
             session.base = .done
+            session.finishedAt = now
+            if let reply, !reply.isEmpty { session.lastReply = reply }
         case .turnFailed:
             session.base = .failed
+            session.finishedAt = now
         case .interrupted:
             session.base = .idle
         case .permissionRequested, .subagentStarted, .subagentStopped, .sessionEnded:

@@ -4,7 +4,8 @@ import SkerryCore
 /// First-run disclosure, Doctor, and removal, in one window.
 struct SetupView: View {
     let model: AppModel
-    // State storage instead of `@State`: see CappedScroll.
+    // Written as State storage, not `@State`: in the macOS 27 SDK `@State` is a macro whose plugin ships only with Xcode,
+    // and this package must build with the Command Line Tools alone.
     let confirmingRemoval = State(initialValue: false)
 
     var body: some View {
@@ -18,6 +19,16 @@ struct SetupView: View {
                     check(model.doctor.pluginInstalled, "Claude Code plugin installed", nil)
                     Text("Last event: \(model.lastEventAt?.formatted(date: .omitted, time: .standard) ?? "none since launch")")
                         .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+            GroupBox("Island") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("Open when the pointer rests on the island",
+                           isOn: Binding(get: { model.openOnHover }, set: { model.openOnHover = $0 }))
+                    Toggle("Show a short note when a session finishes",
+                           isOn: Binding(get: { model.peekWhenFinished }, set: { model.peekWhenFinished = $0 }))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(4)

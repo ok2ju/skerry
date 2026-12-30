@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 is implemented and compiles; it has not yet run against a real Claude Code session (section 9). Later milestones are outlines.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). The first part of milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30); the tmux pane jump and the finished note have not been seen there. Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -24,7 +24,7 @@ These come from the failure reports against the upstream project. A change that 
 |---|---|
 | M0 | Toolchain works; real hook payloads captured (section 9). |
 | M1 | Claude Code only. Hook CLI, bridge socket, session state, notch overlay, approval card, app-level jump-back, plugin install and removal, Doctor page. |
-| M2 | Exact-tab jump for Ghostty, iTerm2, Terminal.app, tmux, VS Code family. Focus-aware suppression, hover or click to open, hide over full-screen apps, dismiss, auto-archive, keyboard shortcuts for approve and deny. |
+| M2 | Done: tmux pane jump, Ghostty tab jump, visual design (4.8), open on hover, finished note, richer rows and approval cards. Remaining: exact-tab jump for iTerm2, Terminal.app, VS Code family; focus-aware suppression; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for approve and deny. |
 | M3 | Codex. |
 | M4 | Cursor, OpenCode. |
 | M5 | Signing, notarization, own Homebrew tap, update mechanism. |
@@ -97,7 +97,7 @@ Hook to app, exactly one line:
 ```
 
 - `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) whose executable path contains `claude` or ends in `/node`. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
-- `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`) and from the agent process's controlling terminal. Every field is optional.
+- `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and the socket path from `TMUX` as `tmuxSocket`) and from the agent process's controlling terminal. Every field is optional.
 - The raw payload is decoded in `SkerryCore`, not in the hook, so the hook binary rarely changes.
 
 App to hook, only when the payload's `hook_event_name` is `PermissionRequest`, at most one line:
@@ -153,20 +153,55 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Title: `session_title` when present, else the last component of `cwd`. `cwd` is the secondary line.
 - Several pending permission requests per session are allowed (parallel tool calls); each is its own card and its own connection.
 
-### 4.7 User interface (M1)
+### 4.7 User interface
 
 - One borderless, non-activating `NSPanel` above the menu bar, on all Spaces, that cannot become key or main.
 - Geometry comes from `NSScreen.safeAreaInsets` and `auxiliaryTopLeftArea` / `auxiliaryTopRightArea`. Without a notch: a small pill at the top centre. Recomputed on screen-parameter changes. M1 shows it on the display that has a notch when there is one, else the main display.
 - The panel is sized to its measured content. Heights are never estimated.
 - No sessions: nothing is drawn and the panel ignores the mouse.
-- Collapsed: black shape matching the notch, with a dot for the most urgent state on the left and the count of sessions that need the user on the right.
-- Expanded (by click in M1, or automatically when a session needs the user): session list sorted needs-you first, then running, then finished, then idle. Each row: title, folder, state, subagent count. Click a row to jump back. It collapses on a click anywhere else and when the last request is resolved.
+- Collapsed: black shape matching the notch, with the light of the most urgent session on the left and the count of sessions that need the user on the right.
+- Expanded (by click, by hover, or automatically when a session needs the user): session list sorted needs-you first, then running, then finished, then idle. Each row: title, folder, state, subagent count. Click a row to jump back. It collapses on a click anywhere else and when the last request is resolved.
 - Approval card: tool name; the full command, or the file path, or the input as formatted JSON, scrollable. Buttons: Allow, Deny, Answer in terminal. The island cannot be collapsed while a session needs the user.
-- Jump-back in M1: ask the workspace to open the already-running app whose bundle identifier was captured for the session, which brings it to the front. If none was captured or it is not running, do nothing; the row says "terminal unknown".
+- Jump-back, app level: ask the workspace to open the already-running app whose bundle identifier was captured for the session, which brings it to the front. If none was captured or it is not running, do nothing; the row says "terminal unknown".
+- Jump-back inside tmux: before activating the app, run `tmux -S <socket> select-window -t <pane> ; select-pane -t <pane> ; switch-client -t <pane>`. Per tmux(1), `switch-client -t` with a pane target changes session, window and pane; the two selects still apply when no client is attached. The client is the one with the highest `#{client_activity}` from `tmux list-clients`, named with `-c`. The pane id must match `%<digits>` and the command runs without a shell.
+- Jump-back to a Ghostty tab: `osascript` asks Ghostty to `focus (first terminal whose tty is <tty>)`. Both the `focus` command and the `tty` property are in Ghostty's scripting dictionary (`Ghostty.sdef`, version 1.4.0). The tty is the agent process's controlling terminal, or inside tmux the chosen client's tty. It must match `/dev/<letters and digits>` and is passed as a script argument, never placed in the script text. The call has a 3 s timeout and runs off the main thread. macOS asks once for permission to control Ghostty. A failed step is written to the Doctor log.
+- Other terminals (iTerm2, Terminal.app, VS Code family) still get the app-level jump only.
+- Open on hover: the pointer resting on the island for 0.06 s opens it; leaving for 0.3 s closes it unless a session needs the user. A click on the island's header closes it and hover stays disarmed until the pointer leaves. Setting: "Open when the pointer rests on the island" (default on). Click always works.
+- Finished note: when a turn ends or fails and the island is collapsed, one line (light, title, "finished" or "failed") shows under the notch for 3 s. One delayed dismissal, no repeating timer. Setting: "Show a short note when a session finishes" (default on).
+- Rows show the last prompt while a session runs and the agent's last message once it stops (first line only), else the folder. Finished and failed rows show the clock time, not a relative time, so nothing has to tick.
+- Approval cards name the action in the user's words ("Run command", "Edit file", "Write file", "Read file", "Fetch page", "Search the web"; other tools by name), show the agent's own one-line reason when given, and for file changes list the text taken out and put in (first 4000 characters of each, first 80 lines shown).
+- Motion: the island is one black container (spring, response 0.3, damping 0.82). The header is always in it; opening inserts the session list below, and the container's background and outline animate from the old bounds to the new ones while the list fades in. Nothing is swapped, so the desktop never shows through. Once open, the header's light and count fade out, because each row carries its own light. Nothing animates on its own. With Reduce Motion on, the change is a 0.12 s ease. The panel grows at once to the final size, plus 8 pt of room for the spring's overshoot, and shrinks 0.4 s after a close.
+- Sizes come from one layout pass. No view measures itself and feeds the result back into state: that caused the island to grow in visible steps. Content taller than its limit (560 pt for the list, 170 pt for a card's text) scrolls; the choice between plain and scrolling content is made by the layout, not by a measurement.
+- Without a notch, the collapsed island shows only the light, centred, unless a session needs the user.
+- Snapshot mode: `Skerry --snapshot <folder>` draws the island with sample sessions into PNG files and exits. It needs no display. It shows the still states only (collapsed, finished note, open, approval cards, with and without a notch); motion and scrolling content cannot be drawn this way.
+- Row summaries skip blank lines and lines that start with `<` (injected markup), and show the first remaining line.
+
+### 4.8 Visual design
+
+Subject: a skerry is a small rock in the sea, often carrying a light. Skerry keeps watch on agents and shows a light for each.
+
+- **Colour means state and nothing else.** State colours are those of navigation lights. Controls are monochrome, so a coloured mark is never a button.
+
+| Token | Value | Use |
+|---|---|---|
+| Notch black | `#000000` | Island body. Must match the hardware notch. |
+| Deck | `#16212B` | Raised surface for a session that needs the user. |
+| Chalk | `#EDF2F4` | Text; the "running" light; primary button fill. |
+| Fog | `#8B9BA5` | Secondary text; "idle". |
+| Amber | `#FFB224` | Needs the user. |
+| Green | `#2FD08A` | Finished. |
+| Red | `#FF5D52` | Failed; text taken out of a file. |
+
+- **Each state has its own shape as well as its colour**, so state does not depend on colour vision: amber diamond (needs you), white ring (running), green disc (finished), red cross (failed), small grey dot (idle).
+- **Only what needs you is raised.** Quiet sessions are flat lines on the black. A session that needs the user sits on the deck surface. The exact text being approved sits in a well cut back to black.
+- **Type:** Avenir Next (Medium and Demi Bold, both shipped with macOS) for words; the system monospace for commands, paths and file text, because they are code. Sizes 11.5, 12, 12.5, 13.5.
+- **Shape:** the island flares 7 pt at the shoulders where it meets the screen edge and is rounded at the bottom (9 pt collapsed, 24 pt open), so it reads as part of the notch.
+- **Buttons:** Allow is a filled chalk capsule with black text; Deny is an outlined capsule; "Answer in terminal" is plain text.
+- **Words:** sentence case, plain verbs, no all-caps labels.
 - Menu bar item: Open settings, Doctor, Quit. No Dock icon.
 - First run: lists the files and commands from 4.1 and 4.2 and asks before installing.
 - Doctor: per agent, whether the CLI was found, plugin installed, hook binary present and current, time of last event.
-- Colour: black island with system accent for state. No theme setting in M1.
+- Look: see 4.8. No theme setting.
 
 ## 5. Edge cases
 
@@ -224,19 +259,26 @@ Claude Code documentation, read 2026-12-30:
 - Plugin loading: https://code.claude.com/docs/en/plugins/loading
 - Marketplaces: https://code.claude.com/docs/en/plugin-marketplaces
 
-## 9. Unverified points (resolve in M0)
+## 9. Unverified points
 
-The documentation was silent or could not be read in full on these. Each is settled by capturing real payloads with a logging plugin loaded through `claude --plugin-dir`.
+Confirmed by the first real run (2026-12-30, Ghostty with tmux):
 
-1. Field names of the `Notification`, `Stop`, `SubagentStart`, and `SubagentStop` payloads.
-2. Whether the terminal permission prompt is visible while a `PermissionRequest` hook is still running, and whether answering there cancels the hook.
+- The terminal's own permission prompt stays visible while the island card is pending.
+- Hook entries without a `matcher` load and fire.
+- Hooks inherit `__CFBundleIdentifier` (the jump reached the right app).
+
+Still open. The documentation was silent or could not be read in full on these:
+
+1. Field names of the `Notification`, `Stop`, `SubagentStart`, and `SubagentStop` payloads. The row summary depends on `prompt` and `last_assistant_message`.
+2. Whether answering in the terminal while a card is pending cancels the hook, which is what removes the card.
 3. What Claude Code does when a `PermissionRequest` hook times out (the design assumes the normal prompt follows).
-4. Whether a hook entry may omit `matcher`.
-5. Whether hooks inherit `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and `__CFBundleIdentifier` (documented only as "inherit the parent environment").
+4. Whether the Ghostty tab jump works: it depends on the hook capturing the right tty (the row's tooltip shows what was captured), on `whose tty is` being accepted by Ghostty, and on the Automation permission prompt appearing for an app run from a terminal. The tmux pane jump was not exercised in the first test (the session ran in a plain tab).
+5. Whether hooks inherit `TERM_PROGRAM`, `TMUX`, `TMUX_PANE`, and `ITERM_SESSION_ID` (documented only as "inherit the parent environment").
 6. Whether the hook's parent is the agent process or an intermediate shell, and whether the rule in 4.3 finds the agent process for both native and npm installs.
 7. The output format of `claude plugin list --json`. Doctor only checks that it contains `skerry@skerry`.
 8. Whether `AskUserQuestion` reaches the app as a `PermissionRequest`, a `Notification`, or neither.
 9. Whether opening an already-running terminal app through the workspace ever creates a new window (hard rule 5).
+10. Motion. The still states are checked with snapshot mode. The open and close animation was accepted on a real screen (2026-12-30). The finished note appearing and scrolling content can only be judged on a real screen and are not yet confirmed.
 
 ## 10. Decisions
 
