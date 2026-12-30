@@ -9,7 +9,7 @@ func payload(_ json: String) -> JSONValue {
 /// Feeds one Claude Code hook payload through decoding and the reducer.
 func step(_ session: Session?, _ json: String, id: UUID = UUID(), pid: Int32? = 100) -> Session? {
     guard let decoded = ClaudePayload.decode(payload(json), requestID: id) else { return session }
-    return Session.reduce(session, decoded, agent: "claude", pid: pid,
+    return Session.reduce(session, decoded, agent: .claude, pid: pid,
                           terminal: TerminalInfo(bundleID: "com.example.term"), now: Date(timeIntervalSince1970: 0))
 }
 
@@ -184,7 +184,7 @@ func event(_ name: String, _ extra: String = "") -> String {
         let json = #"{"hook_event_name":"SessionStart","session_id":"s1","cwd":"/Users/me/プロジェクト/デモ"}"#
         let envelope = Envelope(agent: "claude", pid: 1, terminal: TerminalInfo(), payload: payload(json))
         let decodedEnvelope = try JSONDecoder().decode(Envelope.self, from: JSONEncoder().encode(envelope))
-        let session = Session.reduce(nil, ClaudePayload.decode(decodedEnvelope.payload, requestID: UUID())!, agent: "claude",
+        let session = Session.reduce(nil, ClaudePayload.decode(decodedEnvelope.payload, requestID: UUID())!, agent: .claude,
                                      pid: 1, terminal: TerminalInfo(), now: Date())
         #expect(session?.cwd == "/Users/me/プロジェクト/デモ")
         #expect(session?.displayTitle == "デモ")

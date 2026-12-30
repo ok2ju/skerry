@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // First run: nothing is installed until the user has seen what installing does and clicked Install.
         Task {
             await model.refreshDoctor()
-            if !model.doctor.pluginInstalled { showSetup() }
+            if !model.doctor.anyPluginInstalled { showSetup() }
         }
     }
 

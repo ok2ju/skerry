@@ -20,6 +20,9 @@ enum Snapshot {
 
             send(model, "a", "UserPromptSubmit", #""session_title":"Fix login redirect","prompt":"<system-note>\nthe login page loops after sign-in, find out why""#)
             send(model, "b", "UserPromptSubmit", #""prompt":"add tests for the tokenizer""#, cwd: "/Users/me/projects/parser")
+            // A Codex session goes through the Codex decoder and shares the list.
+            send(model, "d", "UserPromptSubmit", #""turn_id":"t1","prompt":"rename the config loader""#,
+                 cwd: "/Users/me/projects/tools", agent: .codex)
             write("1-collapsed-running\(suffix)", model, folder)
 
             send(model, "b", "Stop", #""last_assistant_message":"Added 12 tests; all pass.""#, cwd: "/Users/me/projects/parser")
@@ -37,13 +40,13 @@ enum Snapshot {
     }
 
     private static func send(_ model: AppModel, _ session: String, _ event: String, _ fields: String,
-                             cwd: String = "/Users/me/projects/demo") {
+                             cwd: String = "/Users/me/projects/demo", agent: Agent = .claude) {
         let json = #"{"hook_event_name":"\#(event)","session_id":"\#(session)","cwd":"\#(cwd)",\#(fields)}"#
         guard let payload = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else {
             print("bad sample event: \(json)")
             return
         }
-        model.receive(UUID(), Envelope(agent: "claude", pid: nil,
+        model.receive(UUID(), Envelope(agent: agent.rawValue, pid: nil,
                                        terminal: TerminalInfo(bundleID: "com.mitchellh.ghostty", tty: "/dev/ttys003"),
                                        payload: payload))
     }

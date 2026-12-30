@@ -19,12 +19,11 @@ func executablePath(_ pid: pid_t) -> String? {
 
 /// The agent process among this hook's ancestors, or nil when unsure.
 /// The app ends a session when this process exits, so a wrong guess would drop a live session; nil only costs the crash detection.
-func agentProcess() -> proc_bsdinfo? {
+func agentProcess(_ agent: Agent) -> proc_bsdinfo? {
     var pid = getppid()
     for _ in 0..<6 {
         guard pid > 1, let info = bsdInfo(pid), let path = executablePath(pid) else { return nil }
-        // Native installs run a binary under a "claude" folder; npm installs run node.
-        if path.lowercased().contains("claude") || path.hasSuffix("/node") { return info }
+        if agent.isAgentExecutable(path) { return info }
         pid = pid_t(info.pbi_ppid)
     }
     return nil
@@ -37,9 +36,10 @@ func ttyPath(_ info: proc_bsdinfo) -> String? {
 }
 
 signal(SIGPIPE, SIG_IGN)
-let agent = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "claude"
+// The agent's name is the first argument. An unknown name forwards nothing; no argument means Claude Code, as before.
+guard let agent = CommandLine.arguments.count > 1 ? Agent(rawValue: CommandLine.arguments[1]) : .claude else { exit(0) }
 let input = FileHandle.standardInput.readDataToEndOfFile()
-let process = agentProcess()
+let process = agentProcess(agent)
 let terminal = TerminalInfo(environment: ProcessInfo.processInfo.environment, tty: process.flatMap(ttyPath))
 if let output = Hook.run(input: input, agent: agent, pid: process.map { Int32($0.pbi_pid) },
                          terminal: terminal, socketPath: Paths.socketPath) {

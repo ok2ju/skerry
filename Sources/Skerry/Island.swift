@@ -392,9 +392,10 @@ struct SessionRow: View {
     /// Where a click will go, for the tooltip. Also the quickest way to see what the hook captured.
     private var destination: String {
         let terminal = session.terminal
-        guard terminal.bundleID != nil else { return "Skerry does not know which terminal runs this session" }
+        let agent = session.agent.displayName
+        guard terminal.bundleID != nil else { return "\(agent). Skerry does not know which terminal runs this session" }
         let place = [terminal.tmuxPane.map { "tmux pane \($0)" }, terminal.tty].compactMap { $0 }.joined(separator: ", ")
-        return place.isEmpty ? "Go to this session's app" : "Go to this session (\(place))"
+        return place.isEmpty ? "\(agent). Go to this session's app" : "\(agent). Go to this session (\(place))"
     }
 
     private var status: String {

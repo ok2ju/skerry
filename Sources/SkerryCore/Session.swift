@@ -26,6 +26,11 @@ public struct ToolRequest: Sendable, Equatable {
     }
 }
 
+/// Text kept for display only. A written file or a patch can be megabytes; the card shows its start.
+func clipForDisplay(_ text: String) -> String {
+    text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
+}
+
 public enum SessionEvent: Sendable, Equatable {
     case sessionStart
     /// Carries the prompt text.
@@ -69,7 +74,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     }
 
     public let id: String
-    public let agent: String
+    public let agent: Agent
     public let sessionID: String
     public var title: String?
     public var cwd: String?
@@ -87,7 +92,7 @@ public struct Session: Sendable, Equatable, Identifiable {
     public let createdAt: Date
     public var lastEventAt: Date
 
-    public static func key(agent: String, sessionID: String) -> String { "\(agent):\(sessionID)" }
+    public static func key(agent: Agent, sessionID: String) -> String { "\(agent.rawValue):\(sessionID)" }
 
     /// A pending permission request outranks whatever the turn itself is doing.
     public var state: State {
@@ -123,12 +128,12 @@ public struct Session: Sendable, Equatable, Identifiable {
     public var displayTitle: String {
         if let title, !title.isEmpty { return title }
         if let cwd, !cwd.isEmpty { return URL(fileURLWithPath: cwd).lastPathComponent }
-        return agent
+        return agent.displayName
     }
 
     /// The only place session state changes in response to an agent event.
     /// Returns nil when the session is over.
-    public static func reduce(_ current: Session?, _ decoded: DecodedEvent, agent: String,
+    public static func reduce(_ current: Session?, _ decoded: DecodedEvent, agent: Agent,
                               pid: Int32?, terminal: TerminalInfo, now: Date) -> Session? {
         if decoded.event == .sessionEnded {
             return decoded.isSubagent ? current : nil

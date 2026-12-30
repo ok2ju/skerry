@@ -9,12 +9,12 @@ public enum ClaudePayload {
         let event: SessionEvent
         switch name {
         case "SessionStart": event = .sessionStart
-        case "UserPromptSubmit": event = .promptSubmitted(payload["prompt"]?.string.map(clip))
+        case "UserPromptSubmit": event = .promptSubmitted(payload["prompt"]?.string.map(clipForDisplay))
         case "PermissionRequest":
             event = .permissionRequested(id: requestID, toolRequest(payload))
         // Only input-needed notification types are registered (see ClaudePlugin), so any that arrives counts.
         case "Notification": event = .inputNeeded(payload["message"]?.string)
-        case "Stop": event = .turnEnded(payload["last_assistant_message"]?.string.map(clip))
+        case "Stop": event = .turnEnded(payload["last_assistant_message"]?.string.map(clipForDisplay))
         case "StopFailure": event = .turnFailed
         case "Interrupt": event = .interrupted
         case "SubagentStart": event = .subagentStarted
@@ -27,11 +27,6 @@ public enum ClaudePayload {
                             title: payload["session_title"]?.string,
                             isSubagent: payload["agent_id"]?.string != nil,
                             event: event)
-    }
-
-    /// Text kept for display only. A written file can be megabytes; the card shows its start.
-    private static func clip(_ text: String) -> String {
-        text.count > 4000 ? String(text.prefix(4000)) + "\n…" : text
     }
 
     private static func toolRequest(_ payload: JSONValue) -> ToolRequest {
@@ -47,11 +42,11 @@ public enum ClaudePayload {
             request.note = input["description"]?.string
         case "Edit":
             request.title = "Edit file"
-            request.removed = input["old_string"]?.string.map(clip)
-            request.added = input["new_string"]?.string.map(clip)
+            request.removed = input["old_string"]?.string.map(clipForDisplay)
+            request.added = input["new_string"]?.string.map(clipForDisplay)
         case "Write":
             request.title = "Write file"
-            request.added = input["content"]?.string.map(clip)
+            request.added = input["content"]?.string.map(clipForDisplay)
         case "Read":
             request.title = "Read file"
         case "WebFetch":
@@ -84,9 +79,6 @@ public enum ClaudeOutput {
 /// The Claude Code plugin Skerry ships: a local directory marketplace holding one plugin.
 /// Hooks live here, never in the user's settings.json.
 public enum ClaudePlugin {
-    public static let name = "skerry"
-    public static let installID = "skerry@skerry"
-
     /// Fire-and-forget events. PreToolUse and PostToolUse are left out on purpose: one process per tool call is too much for a display detail.
     public static let asyncEvents = ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "StopFailure",
                                      "Interrupt", "SubagentStart", "SubagentStop", "SessionEnd"]
@@ -94,14 +86,6 @@ public enum ClaudePlugin {
     public static let permissionTimeoutSeconds = 86_400
     static let notificationMatcher = "elicitation_dialog|agent_needs_input"
     static let command = "\"${CLAUDE_PLUGIN_ROOT}/bin/skerry-hook\" claude"
-
-    public static func pluginDirectory(in marketplace: URL) -> URL {
-        marketplace.appending(path: "plugins/\(name)")
-    }
-
-    public static func hookBinary(in marketplace: URL) -> URL {
-        pluginDirectory(in: marketplace).appending(path: "bin/skerry-hook")
-    }
 
     static func hooksDocument() -> [String: Any] {
         var events: [String: Any] = [:]
@@ -115,32 +99,16 @@ public enum ClaudePlugin {
         return ["hooks": events]
     }
 
-    /// Writes the marketplace, the plugin, and a copy of the hook binary. Safe to repeat.
-    public static func write(marketplace: URL, hookBinary source: URL, version: String) throws {
-        let files = FileManager.default
-        let plugin = pluginDirectory(in: marketplace)
-        let installed = hookBinary(in: marketplace)
-        for directory in [marketplace.appending(path: ".claude-plugin"), plugin.appending(path: ".claude-plugin"),
-                          plugin.appending(path: "hooks"), installed.deletingLastPathComponent()] {
-            try files.createDirectory(at: directory, withIntermediateDirectories: true)
-        }
-        try json(["name": name, "owner": ["name": "Skerry"],
-                  "plugins": [["name": name, "source": "./plugins/\(name)",
-                               "description": "Reports Claude Code session events to the Skerry app."]]])
-            .write(to: marketplace.appending(path: ".claude-plugin/marketplace.json"), options: .atomic)
-        try json(["name": name, "version": version,
-                  "description": "Reports Claude Code session events to the Skerry app."])
-            .write(to: plugin.appending(path: ".claude-plugin/plugin.json"), options: .atomic)
-        try json(hooksDocument()).write(to: plugin.appending(path: "hooks/hooks.json"), options: .atomic)
-
-        if !files.contentsEqual(atPath: source.path, andPath: installed.path) {
-            if files.fileExists(atPath: installed.path) { try files.removeItem(at: installed) }
-            try files.copyItem(at: source, to: installed)
-        }
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installed.path)
-    }
-
-    private static func json(_ object: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    /// The JSON files of the marketplace and its plugin, by path inside the marketplace folder.
+    static func files(version: String) -> [String: [String: Any]] {
+        let plugin = "plugins/\(pluginName)"
+        let description = "Reports Claude Code session events to the Skerry app."
+        return [
+            ".claude-plugin/marketplace.json": ["name": pluginName, "owner": ["name": "Skerry"],
+                                                "plugins": [["name": pluginName, "source": "./\(plugin)",
+                                                             "description": description]]],
+            "\(plugin)/.claude-plugin/plugin.json": ["name": pluginName, "version": version, "description": description],
+            "\(plugin)/hooks/hooks.json": hooksDocument(),
+        ]
     }
 }
