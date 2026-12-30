@@ -71,6 +71,9 @@ final class AppModel {
     private(set) var commandLog = ""
     /// When each agent last sent an event Skerry understood. For Codex this is the only sign that its hooks are trusted and run.
     private(set) var lastEventAt: [Agent: Date] = [:]
+    /// What the last "Check for updates" click found. Nil until the first click.
+    private(set) var updateOutcome: UpdateCheck.Outcome?
+    private(set) var checkingForUpdates = false
 
     @ObservationIgnored private let server = BridgeServer(socketPath: Paths.socketPath)
     /// Which session each open permission request belongs to.
@@ -380,7 +383,7 @@ final class AppModel {
         guard let bundledHook else { return }
         for agent in Agent.allCases {
             do {
-                try agent.writePlugin(marketplace: Paths.marketplace(for: agent), hookBinary: bundledHook, version: "0.1.0")
+                try agent.writePlugin(marketplace: Paths.marketplace(for: agent), hookBinary: bundledHook, version: AppVersion.current.description)
             } catch {
                 commandLog += "Could not write the \(agent.displayName) plugin files: \(error.localizedDescription)\n"
             }
@@ -464,6 +467,27 @@ final class AppModel {
         server.stop()
         try? FileManager.default.removeItem(at: Paths.support)
         NSApp.terminate(nil)
+    }
+
+    // MARK: Updates
+
+    /// Runs only from the "Check for updates" button: one request, no retry, and nothing is downloaded or installed.
+    /// A failure shows next to the button and nowhere else.
+    func checkForUpdates() async {
+        guard !checkingForUpdates else { return }
+        checkingForUpdates = true
+        defer { checkingForUpdates = false }
+        var request = URLRequest(url: UpdateCheck.latestRelease, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        for (name, value) in UpdateCheck.headers { request.setValue(value, forHTTPHeaderField: name) }
+        // Ephemeral: no cookies and no cache are kept on disk.
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.finishTasksAndInvalidate() }
+        guard let (body, response) = try? await session.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else {
+            updateOutcome = .failed
+            return
+        }
+        updateOutcome = UpdateCheck.outcome(status: status, body: body)
     }
 
     private func runLogged(_ cli: URL, _ arguments: [String]) async {

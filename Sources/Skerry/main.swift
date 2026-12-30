@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import SkerryCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -46,6 +47,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         setupWindow?.makeKeyAndOrderFront(nil)
     }
+}
+
+// The release script reads the version from the built binary, so Info.plist and the cask cannot disagree with it.
+if CommandLine.arguments.contains("--version") {
+    print(AppVersion.current)
+    exit(0)
 }
 
 if let flag = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > flag + 1 {

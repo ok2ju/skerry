@@ -75,6 +75,18 @@ struct SetupView: View {
                 Button("Remove everything…", role: .destructive) { confirmingRemoval.wrappedValue = true }
                     .disabled(model.busy)
             }
+            // Asks GitHub only on this click. Nothing is downloaded or installed.
+            HStack(alignment: .firstTextBaseline) {
+                Text("Skerry \(AppVersion.current.description)")
+                Button("Check for updates") { Task { await model.checkForUpdates() } }
+                    .disabled(model.checkingForUpdates)
+                if let outcome = model.updateOutcome {
+                    Text(UpdateCheck.message(outcome))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if case .available = outcome { Link("Release page", destination: UpdateCheck.releasePage) }
+                }
+            }
             if !model.commandLog.isEmpty {
                 ScrollView {
                     Text(model.commandLog)

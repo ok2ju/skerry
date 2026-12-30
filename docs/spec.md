@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Milestone 4 (Cursor and OpenCode) is implemented and compiles; it was written from the two vendors' documentation alone and has never received an event from a real Cursor or OpenCode session (4.10, 4.11). Section 9 lists what is still unverified.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Milestone 4 (Cursor and OpenCode) is implemented and compiles; it was written from the two vendors' documentation alone and has never received an event from a real Cursor or OpenCode session (4.10, 4.11). Milestone 5 (distribution) is delivered as a release script, a Homebrew cask file, and an on-request update check (4.12). In the build sandbox the app bundle was assembled from already-built binaries, signed ad hoc with the hardened runtime, and verified; nothing was built with `swift build`, signed with a Developer ID, sent to Apple, published, or installed with Homebrew, and the bundled app was never launched. Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -27,7 +27,7 @@ These come from the failure reports against the upstream project. A change that 
 | M2 | Done: tmux pane jump; tab jump for Ghostty, iTerm2, and Terminal.app; visual design (4.8); open on hover; finished note; richer rows and approval cards; staying closed for a watched session; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for allow and deny. Deferred: exact window or terminal jump for the VS Code family (4.7 says why). |
 | M3 | Done (4.9): Codex sessions in the island (idle, running, needs approval, finished), subagent count, jump-back, approval card with Allow, Deny, and Answer in terminal; a Codex plugin installed and removed with the `codex` command-line tool; Doctor and the settings window per agent. Limits set by Codex's events: no "failed" and no "needs input" state, no session title. Not tested against a real Codex. |
 | M4 | Done, not tested against the real products. Cursor (4.10): sessions in the island (idle, running, finished, failed) and the jump to the app; the hook lines are shown for the user to add to `~/.cursor/hooks.json`, and Doctor reads that file. No approval card, no "needs approval", no "needs input", no subagent count, no title: Cursor documents no event for its own permission prompt. OpenCode (4.11): sessions in the island (running, needs approval, finished, failed), the approval card with Allow, Deny, and Answer in terminal, and the jump to the app; one plugin file written and deleted by Skerry. No "needs input", no subagent count, no title, no tab jump. Deferred: the Grok Build Terminal UI (`grok`), which has its own hook folder and events (4.10 says what is known); exact window jump for Cursor (4.7). |
-| M5 | Signing, notarization, own Homebrew tap, update mechanism. |
+| M5 | Done as far as it can be without an Apple Developer identity, a tap repository, and a published release (4.12): one script that builds, bundles, signs, notarizes, and packages `Skerry.app`; the Homebrew cask file, kept in this repository; an on-request "Check for updates" that compares against the latest GitHub release and installs nothing; the release guide (`docs/release.md`). Run here: bundling, an ad-hoc signature, the archive, and the cask fill. Never run: the release build, Developer ID signing, notarization, stapling, the Gatekeeper check, publishing the release and the tap, any `brew` command, and the update check against a real release. Not built: an app icon, continuous integration, automatic update checks, in-app download or install. |
 
 Out of scope: iOS and Watch apps, status line takeover, replying to the agent from the island, usage dashboards, remote (SSH) agents, agents and terminals outside the lists above, automatic approval rules.
 
@@ -35,7 +35,7 @@ Each agent's hook interface was read from its vendor's documentation at the star
 
 ## 4. Architecture
 
-One Swift package, macOS 14 or later, no third-party dependencies in M1.
+One Swift package, macOS 14 or later, no third-party dependencies.
 
 | Target | Kind | Role |
 |---|---|---|
@@ -68,7 +68,7 @@ One file of Skerry's lives outside that folder:
 
 - `~/.config/opencode/plugins/skerry.js`: the OpenCode plugin (4.11). OpenCode loads every `.js` file in that folder, so the file has to be there. Skerry creates it (and the `plugins` folder, if missing) only when the user clicks "Install OpenCode plugin", never rewrites it on its own, and deletes it on "Remove everything". Skerry touches nothing else under `~/.config/opencode`.
 
-Skerry writes no other file. It reads one file it does not own, `~/.cursor/hooks.json`, and only so that Doctor can say whether the user has added Skerry's lines (4.10). Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms. Installing the Codex plugin makes the `codex` CLI record the marketplace and the plugin in Codex's own configuration (`~/.codex/config.toml`) and copy the plugin to `~/.codex/plugins/cache/skerry/skerry/local/`; the screen states this too. Skerry itself writes nothing under `~/.claude` or `~/.codex` and reads no configuration file there.
+Skerry writes no other file. It reads one file it does not own, `~/.cursor/hooks.json`, and only so that Doctor can say whether the user has added Skerry's lines (4.10). Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Run from the app bundle, their domain is the bundle identifier, `io.github.ok2ju.skerry` (4.12); the cask's `zap` removes that domain's file. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms. Installing the Codex plugin makes the `codex` CLI record the marketplace and the plugin in Codex's own configuration (`~/.codex/config.toml`) and copy the plugin to `~/.codex/plugins/cache/skerry/skerry/local/`; the screen states this too. Skerry itself writes nothing under `~/.claude` or `~/.codex` and reads no configuration file there.
 
 ### 4.2 Hook registration (Claude Code)
 
@@ -407,6 +407,122 @@ Not subscribed: `session.created` (a session shows at its first turn, so session
 - Sessions leave the list when they are deleted or archived in OpenCode, when OpenCode's server exits (the `pid` of 4.3), by dismissal, or by auto-archive. Closing the terminal program alone is not an event.
 - A card appears only when OpenCode's rules resolve to `ask`. The default rule set allows almost everything, so many users will see few cards.
 
+### 4.12 Distribution
+
+The commands and file formats in this section come from Apple's, Homebrew's, and GitHub's documentation and from the manual pages of the tools on the build machine, read 2026-12-30 (section 8). What was run is stated at the end of each part; section 9 lists the rest. There is no Apple Developer identity, no notarization credential, no tap repository, and no published release yet, so every step that needs one of them is written and documented but has never run.
+
+**Version.** The version is written in one place: `AppVersion.current` in `Sources/SkerryCore/Update.swift`. It is three whole numbers separated by periods, the format Apple requires for `CFBundleShortVersionString`. `Skerry --version` prints it and exits without starting the app. Everything else takes it from there: the plugin manifests (4.1), and, through the release script, which asks the built `Skerry` binary, the two version keys of `Info.plist`, the archive's name, and the `version` line of the cask. A release's git tag is `v` followed by the version.
+
+**The app bundle.**
+
+```
+Skerry.app/Contents/Info.plist
+Skerry.app/Contents/MacOS/Skerry
+Skerry.app/Contents/MacOS/skerry-hook
+Skerry.app/Contents/_CodeSignature/CodeResources      (added by codesign)
+```
+
+Apple's table of bundle locations puts both the main executable and a helper tool in `Contents/MacOS`. The app looks for `skerry-hook` in the folder of its own executable, which is that folder in a bundle and the build folder under `swift run Skerry`, so both keep working with the same code. The bundle has no resources, no frameworks, and no icon (Finder shows the generic app icon; the app has no Dock icon in any case).
+
+`scripts/Info.plist` holds every key except the two version keys, which the script adds:
+
+| Key | Value | Why |
+|---|---|---|
+| `CFBundleIdentifier` | `io.github.ok2ju.skerry` | Reverse-DNS form of the public repository's address. Letters, digits, hyphens, and periods only. It names the user defaults domain and is what macOS records permissions against, so it should not change after the first release. |
+| `CFBundleExecutable`, `CFBundleName`, `CFBundlePackageType`, `CFBundleInfoDictionaryVersion` | `Skerry`, `Skerry`, `APPL`, `6.0` | The standard keys of an app bundle. |
+| `CFBundleShortVersionString`, `CFBundleVersion` | the version | Added by the script from `Skerry --version`. Both hold the same three numbers. |
+| `LSMinimumSystemVersion` | `14.0` | The package's platform (`.macOS(.v14)`). |
+| `LSUIElement` | true | "An agent app that runs in the background and doesn't appear in the Dock." The app already sets the accessory activation policy in code; the key says the same before any code runs. |
+| `NSAppleEventsUsageDescription` | "Skerry asks your terminal to show the tab of the session you click, and to say which tab is in front, so that it can stay closed for a session you are already looking at." | "This key is required if your app uses APIs that send Apple events." The tab jump and the front-tab check (4.7) run `osascript`, which sends Apple events to the terminal on Skerry's behalf. The text is what macOS shows in its permission question. |
+
+**The release script.** `scripts/release.sh` is one bash file whose steps can be run one at a time:
+
+| Step | What it does |
+|---|---|
+| `build` | Builds release binaries for `arm64` and `x86_64` (`swift build -c release --triple <arch>-apple-macosx`, once per architecture) and joins each pair with `lipo` into `dist/bin`. It stops if a build's output is not of the architecture asked for. |
+| `bundle [<folder>]` | Assembles `dist/Skerry.app` from the `Skerry` and `skerry-hook` binaries in the folder (default `dist/bin`), copies `scripts/Info.plist`, adds the version keys, and checks the result with `plutil -lint`. Taking a folder is what lets this step run where `swift build` cannot. |
+| `sign <identity>` | Signs the hook, then the bundle (below), then verifies with `codesign --verify --strict`. |
+| `notarize <keychain profile>` | Sends the bundle to Apple's notary service, waits, staples the ticket to the bundle, and checks it (below). |
+| `package` | Makes `dist/Skerry-<version>.zip` and prints its SHA-256. If the bundle carries a stapled ticket, it also writes the version and the checksum into `Casks/skerry.rb`. If it does not, it leaves the cask alone and says that the archive is not for release. |
+| `all <identity> <keychain profile>` | The five steps in order. Any failure stops the run. |
+
+`dist/` is not committed. The script takes the signing identity's name and the keychain profile's name as arguments. Neither is a secret: the private key and the notary password stay in the keychain, and only `codesign` and `notarytool` use them. The script never reads, stores, or prints a secret and never queries the keychain itself.
+
+The release is a universal binary so that the cask needs no architecture restriction: macOS 14 runs on Intel Macs, and Skerry works without a notch. The two architectures are built one after the other because that needs only the Command Line Tools.
+
+**Signing.** Apple: "Sign code from the inside out" and "Don't pass the `--deep` option to `codesign` when you sign code." So there are two commands, the hook first:
+
+```
+codesign --force --sign <identity> --timestamp --options runtime -i io.github.ok2ju.skerry.hook Skerry.app/Contents/MacOS/skerry-hook
+codesign --force --sign <identity> --timestamp --options runtime --entitlements scripts/Skerry.entitlements Skerry.app
+```
+
+- The identity is a "Developer ID Application" identity, the kind Apple names for distribution outside the Mac App Store.
+- `--options runtime` turns on the hardened runtime and `--timestamp` asks for a secure timestamp; the notary service requires both for every executable.
+- `-i` gives the hook, which is not bundled code, the identifier "the code would have if it had a bundle ID".
+- The hook gets no entitlements. The copies of the hook that Skerry places in its own folder and in the agents' plugins (4.1) are byte-for-byte copies, so they carry the same signature.
+- With the identity `-` the script makes an ad-hoc signature without a timestamp. That is for checking the bundle on the build machine; Apple's notary service does not accept it.
+
+**Entitlements.** The app is not sandboxed, so only the hardened runtime's own list applies. `scripts/Skerry.entitlements` requests one:
+
+| Entitlement | Requested | Reason |
+|---|---|---|
+| `com.apple.security.automation.apple-events` | yes | "Whether the app may prompt the user for permission to send Apple events to other apps." The tab jump and the front-tab check send Apple events to Ghostty, iTerm2, and Terminal.app through `osascript` (4.7). Apple's page describes an app that sends the events itself; it does not say whether events sent by a child `osascript` count as the app's. The entitlement is requested because without it, if they do count, the tab jump would fail silently in the signed app only. It grants nothing by itself: macOS still asks the user once per terminal (section 9). |
+| `com.apple.security.cs.allow-jit`, `allow-unsigned-executable-memory`, `disable-executable-page-protection` | no | Skerry creates no executable memory. |
+| `com.apple.security.cs.allow-dyld-environment-variables`, `disable-library-validation` | no | Skerry loads no library of its own or of a third party; it links only system frameworks and the Swift runtime. |
+| `com.apple.security.cs.debugger`, `com.apple.security.get-task-allow` | no | Skerry attaches to no process. The notary service rejects `get-task-allow`. |
+| Camera, microphone, location, contacts, calendars, photos | no | Not used. |
+
+Starting `osascript`, `tmux`, and the agents' command-line tools as child processes, opening the Unix socket, and the one HTTPS request of the update check need no entitlement: Apple's hardened runtime page lists none for child processes, sockets, or network connections. Those belong to the App Sandbox, which Skerry does not use.
+
+**Notarization.** Apple's notary service takes disk images, installer packages, and ZIP archives, not an app bundle, and a ticket cannot be stapled to a ZIP: "run stapler against each item that you added to the archive. Then create a new ZIP file containing the stapled items for distribution." So the steps are:
+
+```
+ditto -c -k --keepParent Skerry.app Skerry-notarize.zip
+xcrun notarytool submit Skerry-notarize.zip --keychain-profile <profile> --wait
+xcrun stapler staple Skerry.app
+xcrun stapler validate Skerry.app
+spctl --assess --type execute --verbose=2 Skerry.app
+ditto -c -k --keepParent Skerry.app Skerry-<version>.zip      (the `package` step)
+```
+
+The keychain profile is created once by the owner with `xcrun notarytool store-credentials <profile>`, which asks for the app-specific password at a secure prompt and stores it in the keychain. `stapler staple` is the gate: it fails when the service did not accept the submission, and the script stops there. The hook inside the bundle is covered by the same submission; a ticket cannot be stapled to a lone executable, so the copies of the hook outside the bundle rely on Gatekeeper finding the ticket online, should it ever check them (section 9).
+
+**Archive format: ZIP.** A ZIP needs one `ditto` command, the notary service accepts it, and a cask's `app` stanza takes an app from it. A disk image could be stapled directly but needs `hdiutil`, its own signature, and a layout, for no gain to a Homebrew install.
+
+**Tools.** On the build machine (Command Line Tools 27.2, no Xcode) `codesign`, `ditto`, `lipo`, `plutil`, `spctl`, and `stapler` are in `/usr/bin`, and `xcrun --find notarytool` answers with a path inside the Command Line Tools. Apple's page says only "Xcode 13 or later supports this tool." Xcode is therefore not needed on this machine; a machine with older Command Line Tools may differ.
+
+**Run in the build sandbox (2026-12-30), and not run.** Run: `bundle` against the binaries the sandbox's `swiftc` script builds, and against a universal pair made from a second `swiftc` build for `x86_64` and `lipo`; `sign -`; `package`. With stand-ins for `xcrun` and `spctl` that do nothing and succeed, `notarize` and the cask-writing branch of `package` were run to check the script's own flow. Section 7 gives the results. Not run: `build` (`swift build` does not work in the sandbox), signing with a Developer ID, the real `notarytool` and `stapler staple`, and `spctl`, which fails in the sandbox with "internal error in Code Signing subsystem".
+
+**Homebrew cask.** `Casks/skerry.rb` is kept in this repository and copied by the owner into their tap repository, where Homebrew expects it at `Casks/skerry.rb`. A tap that is added with the one-argument form `brew tap <user>/<name>` must be a repository named `homebrew-<name>`; the guide uses `ok2ju/homebrew-tap`, which users install from with `brew tap ok2ju/tap` and `brew install ok2ju/tap/skerry`. Homebrew says "Non-official taps require explicit trust by default" and "Install a fully qualified item to trust only that item", which is why the guide gives the fully qualified name.
+
+| Stanza | Value | Note |
+|---|---|---|
+| `version`, `sha256` | written by `scripts/release.sh package` | Until the first release there is no archive, so `sha256` holds the marker `not-released-yet`, not a checksum. The cask cannot be installed in that state. |
+| `url` | `https://github.com/ok2ju/skerry/releases/download/v#{version}/Skerry-#{version}.zip` | The asset of the GitHub release with the tag `v<version>`. |
+| `name`, `desc`, `homepage` | "Skerry", "Notch display for local AI coding agent sessions", the repository | |
+| `depends_on macos:` | `:sonoma` | "Declares the minimum compatible macOS release": macOS 14. |
+| `app` | `Skerry.app` | Homebrew moves it to `/Applications` and removes it on uninstall. |
+| `uninstall quit:` | `io.github.ok2ju.skerry` | Asks a running Skerry to quit first. Its hooks then exit silently (hard rule 2). |
+| `zap trash:` | `~/Library/Application Support/Skerry`, `~/.config/opencode/plugins/skerry.js`, `~/Library/Preferences/io.github.ok2ju.skerry.plist` | Only with `brew uninstall --zap`: everything Skerry itself writes (4.1) and its settings. |
+| `caveats` | text | Says what Homebrew cannot undo (below). |
+
+What an uninstall leaves, stated in the cask's caveats: `brew uninstall` removes the app only. `--zap` also removes Skerry's folder, the OpenCode plugin file, and the settings. Neither can remove what the agents' own tools recorded when a plugin was installed (4.1: entries in Claude Code's settings and `~/.claude/plugins`, in `~/.codex/config.toml` and `~/.codex/plugins`), nor the lines the user added to `~/.cursor/hooks.json`. Those are removed by "Remove everything" in Skerry's settings window (the plugins) and by the user (the Cursor lines), so the caveats ask the user to click "Remove everything" before uninstalling. If they do not, the leftover hooks point at a program that is gone or cannot reach Skerry, and the agents carry on (hard rule 2).
+
+No `livecheck` stanza and no `auto_updates`: the owner updates the cask with the release script, and the app does not update itself. Nothing in this part was run except `ruby -c Casks/skerry.rb`: no `brew` command of any kind.
+
+**Updates.** Updating is left to Homebrew (`brew upgrade skerry`). The app adds one thing: a "Check for updates" button in the settings window, next to the version.
+
+- A click sends one request: `GET https://api.github.com/repos/ok2ju/skerry/releases/latest`, GitHub's documented "Get the latest release", which answers with "the most recent non-prerelease, non-draft release". The request carries the headers GitHub asks for (`Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, and a `User-Agent` of `Skerry/<version>`), no credentials, and nothing about the user or their sessions. It has a 10 s timeout and uses a session that keeps no cookies and no cache on disk.
+- The answer's `tag_name`, without a leading `v`, is read as a version and compared with `AppVersion.current`. The line next to the button then says "Skerry <version> is up to date", or "Skerry <version> is available. Update it the way you installed it: with Homebrew, or from the release page", with a link that opens `https://github.com/ok2ju/skerry/releases/latest` in the browser. The link's address is fixed in the app, not taken from the answer.
+- Anything else is a failed check: no connection, a timeout, a status other than 200 (404 while no release exists; 403 or 429 when GitHub's limit of 60 unauthenticated requests per hour for the address is used up), an answer over 1 MB, an answer that is not the documented JSON, or a tag that is not a version. The line says "Could not check for updates." Nothing else happens: no alert, no entry in the Doctor log, no retry.
+- Skerry makes no network request other than this one, and this one only on the click. There is no check at launch, no schedule, and no setting that would add one (hard rule 1). Nothing is downloaded and nothing is installed by the app.
+- Version comparison (`AppVersion`) is by number, part by part, with missing parts counted as zero, so `0.10.0` is newer than `0.9.0` and `1.0` equals `1.0.0`. Text that is not one to three whole numbers separated by periods is not a version.
+
+Rejected: the Sparkle framework. Its documentation says it must be embedded in the app bundle, needs its own EdDSA signing key, a hosted appcast file, and `CFBundleVersion` discipline, and by default checks "in the background once every 24 hours" after asking the user. That is the package's first third-party dependency, a second signing key to guard, and a repeating check, to replace a `brew upgrade`.
+
+The update check has never run against a real release: there is none, and the app cannot be launched in the build sandbox.
+
 ## 5. Edge cases
 
 | Case | Behaviour |
@@ -455,6 +571,17 @@ Not subscribed: `session.created` (a session shows at its first turn, so session
 | OpenCode's server exits | Its sessions leave the list (process source on the server's `pid`). |
 | Non-default OpenCode configuration folder | Not supported: the documentation names `~/.config/opencode` only, and Skerry writes its plugin there. |
 | OpenCode V1 | Not supported. V1 plugins have another form, and what V1 does with a V2 file in this folder is not documented (section 9). |
+| "Check for updates" with no connection, a timeout, or GitHub's rate limit reached | The line next to the button says "Could not check for updates." Nothing else changes and nothing is retried. |
+| "Check for updates" before any release exists | GitHub answers 404; shown as a failed check. |
+| The latest release's tag is not `v` and three numbers (for example `v1.0.0-beta`) | A failed check. GitHub's "latest" already leaves out prereleases and drafts. |
+| The running version is newer than the latest release (a build from source) | "Skerry <version> is up to date." |
+| "Check for updates" clicked twice | The button is disabled while a check runs; one request at a time. |
+| `scripts/release.sh package` on a bundle without a stapled ticket | The archive is made and its checksum printed; `Casks/skerry.rb` is not changed; the script says the archive is not for release. |
+| Notarization is refused | `notarytool` reports the status; `stapler staple` then fails and the script stops before `package`. `xcrun notarytool log <id> --keychain-profile <profile>` gives Apple's reasons. |
+| `scripts/release.sh bundle` given a folder without both binaries, or a binary whose `--version` is not three numbers | The script stops with a message; `dist/Skerry.app` is not left half made. |
+| A build made for one architecture reports another | `build` stops before `lipo`. |
+| `brew uninstall` without "Remove everything" first | The app is gone; the agents' plugin records and Skerry's folder remain. The hooks cannot reach Skerry and exit 0. The cask's caveats say how to clean up. |
+| Settings made under `swift run Skerry` | Kept in a different defaults domain from the bundled app's; they are not carried over. |
 
 ## 6. Security
 
@@ -466,6 +593,9 @@ Not subscribed: `session.created` (a session shows at its first turn, so session
 - Codex's hook trust review belongs to the user. Skerry never bypasses it and never records trust for its own hooks (4.9).
 - The OpenCode plugin starts `skerry-hook` with an argument list, never through a shell, and the hook's path is written into the plugin as a JSON string literal. The plugin changes a permission decision only on a well-formed answer from the hook; every other outcome leaves OpenCode's own decision in place (4.11).
 - `~/.cursor/hooks.json` is read, parsed as JSON, and compared with Skerry's command. Nothing in it is run or shown.
+- The update check is the app's only network request and happens only on a click (4.12). It sends no credentials and nothing about the user. The answer is data: only `tag_name` is read, as numbers; no address from the answer is opened, and nothing is downloaded or run.
+- The release script holds no secret and reads none. The signing identity and the notary profile are named by the person who runs it; `codesign` and `notarytool` take the private key and the password from the keychain themselves.
+- The released app runs under the hardened runtime with one entitlement (Apple events, 4.12). Both executables are signed; the hook has no entitlements.
 
 ## 7. Validation
 
@@ -485,8 +615,19 @@ Automated (`swift test`, Swift Testing):
 - Cursor payload decoding: each registered event, the three `stop` statuses, events Skerry does not register, and a turn through the shared reducer. Cursor hooks: the text to copy parses as a version 1 hooks file with the four events of 4.10 and the quoted hook path; the presence check accepts a file that also holds other hooks and names the missing events otherwise; the hook's fixed output per event; no payload waits for a decision. The fixtures are written from the documented fields; they are not captured from a real Cursor run.
 - OpenCode payload decoding: each subscribed event, the permission payload for each named action, events Skerry does not subscribe to, and a turn through the shared reducer. OpenCode plugin: the generated file holds the documented entry points, the event types of 4.11, the hook path as a JSON string, and no shell; only `permission.evaluate` waits for a decision; the hook's answers have the shape the plugin reads. The fixtures are written from the published API description; they are not captured from a real OpenCode run.
 - New agents and the terminal: a Cursor or OpenCode hook sends the bundle identifier only, and never a tty or tmux pane.
+- Versions and the update check: plain versions and release tags are read, text that is not one to three whole numbers is refused, comparison is by number; the version of the build is three numbers; a newer `tag_name` is "available", the same or an older one is "up to date", and any other status or body is a failed check; the request's address and headers, with no credentials. The answers are written from GitHub's documented fields; none was fetched.
 
 Checked by hand in the build sandbox, once (2026-12-30), not part of `swift test`: the generated `skerry.js` passes `node --check`, and it was loaded under Node 24 with a stand-in for `@opencode/plugin` and a stand-in hook. With a hook that prints `{"effect":"allow"}` the callback set `allow`; with `deny` it set `deny` and the message; with a missing hook, a hook that prints nothing, a hook that prints text that is not JSON, and a hook that prints an unknown `effect` it left `ask` and did not throw; a payload that cannot be written as JSON started no process and left `ask`; a hook that does not answer was ended at the limit (run with the limit shortened to 0.3 s) and left `ask`; an `allow` decision started no process; events from the stand-in stream reached the hook's stdin unchanged; afterwards no process or timer was left. This shows the file's own logic, not that OpenCode loads it.
+
+Distribution, checked by hand in the build sandbox, once (2026-12-30), not part of `swift test`. The binaries came from `swiftc`, not from `swift build`:
+
+- `scripts/release.sh bundle <folder>` built `dist/Skerry.app` from an `arm64` pair and from a universal pair (a second `swiftc` build for `x86_64`, joined with `lipo`). `plutil -lint` accepted the `Info.plist`, which held the ten keys of 4.12 with version `0.1.0`. A folder without the binaries stopped the script before anything was created.
+- `scripts/release.sh sign -` signed the hook and the bundle ad hoc. `codesign --verify --strict` reported "valid on disk" and "satisfies its Designated Requirement". `codesign -d` showed the flags `adhoc,runtime`, the identifiers `io.github.ok2ju.skerry` and `io.github.ok2ju.skerry.hook`, the one entitlement on the app, and none on the hook.
+- From inside the signed bundle, `Skerry --version` printed `0.1.0`, `Skerry --snapshot` drew its ten pictures, and `skerry-hook` with an unknown agent name exited 0.
+- `scripts/release.sh package` made `dist/Skerry-0.1.0.zip`, printed its SHA-256, said "NOT FOR RELEASE", and left `Casks/skerry.rb` unchanged. Unpacked with `ditto -x -k`, the archive gave a bundle that still passed `codesign --verify --strict`, with both files executable.
+- With stand-ins for `xcrun` and `spctl` that print their arguments and succeed: `notarize` called `notarytool submit … --keychain-profile <profile> --wait`, `stapler staple`, `stapler validate`, and `spctl --assess` in that order; with a stand-in that fails `stapler staple` the script stopped there with a non-zero exit; `package` then wrote the version and the printed checksum into the cask, and `ruby -c` accepted the file. The cask was put back to its marker afterwards. This shows the script's own flow, not that Apple's tools or service accept anything.
+- `plutil -lint` accepted `scripts/Info.plist` and `scripts/Skerry.entitlements`; `ruby -c` accepted `Casks/skerry.rb`; `bash -n` accepted `scripts/release.sh`.
+- `spctl --assess` could not be tried: in the sandbox it fails with "internal error in Code Signing subsystem". `xcrun stapler validate` ran and reported, correctly, that the bundle has no ticket.
 
 Connection tests run over a socket pair, so they need no socket file. Three tests do need one, or the system temporary folder, and fail in a sandbox that forbids binding Unix sockets.
 
@@ -505,6 +646,7 @@ Manual, on a real Mac (cannot run in the build sandbox):
 - Codex, none of it done yet: install the plugin from the settings window; trust the hooks with `/hooks`; a session appears, runs, finishes, and leaves; allow, deny, and Answer in terminal each reach Codex; with the session's tab in front, or the island hidden, Codex asks in the terminal at once; with Skerry not running, Codex behaves as if the plugin were not installed; Remove everything leaves no `skerry` entry in `codex plugin list` or `codex plugin marketplace list`.
 - Cursor, none of it done yet: copy the hooks from the settings window into `~/.cursor/hooks.json`; the Hooks tab in Cursor lists the four entries without an error; Doctor shows them as present; a session appears, runs, finishes, fails, and leaves; a prompt is not held up with Skerry running or not running; a click on the row brings Cursor to the front and opens no window; after deleting the lines Doctor shows them as not present.
 - OpenCode, none of it done yet: Install writes `~/.config/opencode/plugins/skerry.js` and OpenCode loads it without an error in its log; a session appears at its first prompt, finishes, fails, and leaves when deleted; with a rule that resolves to `ask`, allow, deny, and Answer in terminal each reach OpenCode; with the island hidden OpenCode asks at once; with Skerry not running OpenCode behaves as if the plugin were not installed; Remove everything deletes the file and leaves the rest of `~/.config/opencode` as it was.
+- Distribution, none of it done yet (`docs/release.md` has the commands): `swift build` and `swift test` outside the sandbox; `scripts/release.sh all` with a Developer ID identity and a notary profile; `stapler validate` and `spctl --assess` accept the bundle; the unpacked app opens without a Gatekeeper warning, has no Dock icon, and looks as it does under `swift run Skerry`; Doctor shows the hook as present and current, and events arrive through the signed hook; the first tab jump brings up the macOS question with the sentence from `Info.plist` and then works; "Check for updates" says up to date, available, and could not check (network off) as the case may be, and the link opens the release page; the release asset's address equals the cask's `url`; `brew audit --cask --online`, `brew install ok2ju/tap/skerry`, `brew upgrade skerry` after a second release, and `brew uninstall --zap skerry`, after which nothing of 4.12's list is left.
 
 ## 8. References
 
@@ -564,6 +706,26 @@ Apple documentation, read 2026-12-30:
 - `NSWindow.isOnActiveSpace`: https://developer.apple.com/documentation/appkit/nswindow/isonactivespace
 - `NSWorkspace.frontmostApplication`: https://developer.apple.com/documentation/appkit/nsworkspace/frontmostapplication
 - `RegisterEventHotKey`: the comment in `CarbonEvents.h` of the macOS SDK (HIToolbox). Its web page could not be read (HTTP 404).
+
+Distribution, read 2026-12-30. Apple's pages are drawn by a script in the browser; each was read as JSON at `https://developer.apple.com/tutorials/data/documentation/<path>.json`.
+
+- Notarization requirements (Developer ID certificate, hardened runtime, secure timestamp, no `get-task-allow`): https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution
+- Notarization from the command line (`notarytool store-credentials`, `submit --keychain-profile --wait`, `log`, accepted archive kinds, the `ditto` command, stapling and ZIP archives, "Xcode 13 or later supports this tool"): https://developer.apple.com/documentation/security/customizing-the-notarization-workflow
+- Signing for distribution (inside out, no `--deep`, `-o runtime`, `--timestamp`, `--entitlements`, `-i` for nonbundled code, "Developer ID Application", `security find-identity`): https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac. The last fifth of the page (reference links) was not read verbatim.
+- Packaging (ZIP with `ditto -c -k --keepParent`, "You can't sign zip archives", disk images and packages staple directly): https://developer.apple.com/documentation/xcode/packaging-mac-software-for-distribution
+- Bundle layout (main executable and helper tool in `Contents/MacOS`): https://developer.apple.com/documentation/bundleresources/placing-content-in-a-bundle
+- Hardened runtime and its entitlements: https://developer.apple.com/documentation/security/hardened-runtime
+- Apple events entitlement: https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.automation.apple-events
+- `Info.plist` keys: https://developer.apple.com/documentation/bundleresources/information-property-list/nsappleeventsusagedescription, and the pages of the same folder for `lsuielement`, `lsminimumsystemversion`, `cfbundleidentifier`, `cfbundleshortversionstring`, and `cfbundleversion`
+- Tools on the build machine (macOS 27.2, Command Line Tools 27.2): `xcrun notarytool submit --help` and `store-credentials --help` (`--keychain-profile`, `--wait`, the secure password prompt, `--key` for an App Store Connect API key), and the manual pages codesign(1) (`--options runtime`, `--timestamp`, `--strict`), stapler(1) (`staple`, `validate`), and spctl(8) (`--assess --type execute`); `swift build --help` (`--triple`, `--show-bin-path`, `-c release`).
+- Homebrew cask format (required stanzas, `version`, `sha256`, `url`, `name`, `desc`, `homepage`, `app`, `depends_on macos:`, `uninstall quit:`, `zap trash:`, `caveats`, tokens, `Casks/` in a tap): https://docs.brew.sh/Cask-Cookbook
+- Homebrew taps (the `homebrew-` name, `brew tap`, trust of non-official taps, fully qualified names): https://docs.brew.sh/Taps and https://docs.brew.sh/How-to-Create-and-Maintain-a-Tap
+- Homebrew commands (`upgrade`, `uninstall --zap`, `audit --cask --online`): https://docs.brew.sh/Manpage. Homebrew's Gatekeeper rule for its own casks: https://docs.brew.sh/Acceptable-Casks
+- GitHub "Get the latest release" (path, the meaning of "latest", `tag_name`, 404): https://docs.github.com/en/rest/releases/releases
+- GitHub REST headers and rate limits (`User-Agent` required, `Accept`, `X-GitHub-Api-Version`, 60 unauthenticated requests per hour, 403 or 429): https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api and https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
+- Links to releases (`/releases/latest`): https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases
+- `gh release create` (`--verify-tag`, `--title`, `--notes`): https://cli.github.com/manual/gh_release_create
+- Sparkle, read to decide against it (embedded framework, EdDSA key, appcast, daily background check): https://sparkle-project.org/documentation/ and https://sparkle-project.org/documentation/customization/
 
 ## 9. Unverified points
 
@@ -638,6 +800,21 @@ OpenCode (milestone 4). Nothing below was run against a real OpenCode: none was 
 52. Where Homebrew and npm put `opencode`, and whether the Homebrew formula `opencode-v2` installs a binary of that name. Doctor's "CLI found" line looks in `~/.opencode/bin`, `/opt/homebrew/bin`, and `/usr/local/bin`; the Install button does not depend on it.
 53. OpenCode Desktop. The pages say it loads plugins from `~/.config/opencode/plugins`; whether Skerry's server plugin runs there, and what such sessions look like, is unknown.
 54. What an OpenCode V1 installation does with `skerry.js` in this folder. The migration page says V2 also discovers the V1 folder name; it does not say which folders V1 reads.
+
+Distribution (milestone 5). Nothing below was run: there is no Developer ID identity, no notary credential, no tap, and no release, `swift build` does not work in the build sandbox, and the app cannot be launched there.
+
+55. Whether `scripts/release.sh build` works: that `swift build -c release --triple x86_64-apple-macosx` cross-compiles with the Command Line Tools alone (the same sources did compile for `x86_64` with `swiftc` directly), where each build puts its binaries (on the build machine `--show-bin-path` names the same folder for both architectures, which is why the script copies the binaries out after each build and checks their architecture), and whether the second build is confused by the first one's intermediate files.
+56. Signing with a Developer ID identity, the secure timestamp, and everything about the notary service: whether the submission is accepted, how long `--wait` takes, and whether `notarytool submit --wait` exits with an error when Apple refuses a submission. The script does not depend on that: `stapler staple` is its gate.
+57. `spctl --assess` on the stapled bundle. It could not be run at all (sandbox), so its output for an accepted app is not known here.
+58. Whether the Apple events entitlement is needed, and whether it is enough. Apple's pages describe an app that sends Apple events itself; Skerry's are sent by a child `osascript`. Open: whether macOS attributes them to Skerry, whether the permission question then shows Skerry's name and the sentence from `Info.plist`, and whether the tab jump and the front-tab check work under the hardened runtime. Under `swift run Skerry` the app is a child of a terminal, so macOS may have recorded the permission against that terminal; the bundled app may then ask again under its own name.
+59. The bundled app as a whole: it was never launched. Open: that it starts as an agent app with no Dock icon and no flash of one, that the island draws at full resolution without an `NSHighResolutionCapable` key, that the settings window comes to the front, and that the hook is found in `Contents/MacOS`.
+60. Gatekeeper and the hook's copies. The app copies `skerry-hook` out of the bundle (4.1), and the agents run those copies. A ticket cannot be stapled to a lone executable. Open: whether a copy made from an app that was downloaded with a quarantine mark carries that mark, and whether macOS then checks or blocks it when an agent starts it. If it does, the hooks fail and, by hard rule 2, the agents carry on without Skerry.
+61. The bundled app's user defaults: that the file is `~/Library/Preferences/io.github.ok2ju.skerry.plist` (the cask's `zap` names it), and where the settings made under `swift run Skerry` are kept. No Skerry file was found in `~/Library/Preferences` on the build machine.
+62. What macOS creates by itself for the bundle identifier (caches, saved window state, URL-loading storage). The update check uses a session that is documented to keep nothing on disk; whether a folder appears anyway was not observed. `brew generate-zap skerry` after a first install shows what to add to `zap`.
+63. The cask, as a whole: no `brew` command was run. In particular: that `:sonoma` is the release symbol for macOS 14 (the Cookbook's examples use other releases and refer to a class list that was not read); that `zap trash:` accepts a path outside `~/Library` (`~/.config/opencode/plugins/skerry.js`); that the heredoc form of `caveats` is accepted; that `desc` meets Homebrew's description rules (a separate page, not read); that `brew audit` passes; that `brew install ok2ju/tap/skerry` works for a cask as the pages show for formulae, and what the trust question looks like; that `uninstall quit:` reaches an agent app.
+64. The address of a release asset. The cask uses `https://github.com/ok2ju/skerry/releases/download/v<version>/Skerry-<version>.zip`. GitHub's page on linking documents `/releases/latest` and `/releases/latest/download/<name>`; the form with a tag was not on the pages read. The release guide has the owner compare the asset's link with the cask's `url`.
+65. The update check against GitHub: never sent. Open: that the answer for a real release has `tag_name` as documented, that the `X-GitHub-Api-Version` value `2022-11-28` (from the documentation's examples) is still accepted, how the request behaves behind a proxy, and the look of the new line in the settings window, which cannot be drawn in the sandbox.
+66. Whether Codex and Claude Code keep running their own older copy of the hook after an update that changes it (4.9 says so for Codex). An update through Homebrew replaces the app; the copies in Skerry's folder are refreshed at the next launch, the agents' own copies are not.
 
 ## 10. Decisions
 
