@@ -1,0 +1,165 @@
+import Foundation
+
+public struct ToolRequest: Sendable, Equatable {
+    public var toolName: String
+    /// Full text shown on the approval card: the command, the file path, or the tool input as JSON.
+    public var detail: String
+    /// Set when a subagent asked.
+    public var agentType: String?
+
+    public init(toolName: String, detail: String, agentType: String? = nil) {
+        self.toolName = toolName
+        self.detail = detail
+        self.agentType = agentType
+    }
+}
+
+public enum SessionEvent: Sendable, Equatable {
+    case sessionStart
+    case promptSubmitted
+    case permissionRequested(id: UUID, ToolRequest)
+    case inputNeeded(String?)
+    case turnEnded
+    case turnFailed
+    case interrupted
+    case subagentStarted
+    case subagentStopped
+    case sessionEnded
+}
+
+/// An agent payload reduced to what the session state needs.
+public struct DecodedEvent: Sendable, Equatable {
+    public var sessionID: String
+    public var cwd: String?
+    public var title: String?
+    /// True when the event came from a subagent. It shares the parent's `sessionID`.
+    public var isSubagent: Bool
+    public var event: SessionEvent
+
+    public init(sessionID: String, cwd: String? = nil, title: String? = nil, isSubagent: Bool = false, event: SessionEvent) {
+        self.sessionID = sessionID
+        self.cwd = cwd
+        self.title = title
+        self.isSubagent = isSubagent
+        self.event = event
+    }
+}
+
+public struct Session: Sendable, Equatable, Identifiable {
+    public enum Base: Sendable, Equatable { case idle, running, needsInput, done, failed }
+    public enum State: Sendable, Equatable { case idle, running, needsApproval, needsInput, done, failed }
+
+    public struct Pending: Sendable, Equatable, Identifiable {
+        public let id: UUID
+        public let request: ToolRequest
+    }
+
+    public let id: String
+    public let agent: String
+    public let sessionID: String
+    public var title: String?
+    public var cwd: String?
+    public var pid: Int32?
+    public var terminal: TerminalInfo
+    public var base: Base = .idle
+    public var pending: [Pending] = []
+    public var subagents = 0
+    public var inputMessage: String?
+    public let createdAt: Date
+    public var lastEventAt: Date
+
+    public static func key(agent: String, sessionID: String) -> String { "\(agent):\(sessionID)" }
+
+    /// A pending permission request outranks whatever the turn itself is doing.
+    public var state: State {
+        if !pending.isEmpty { return .needsApproval }
+        switch base {
+        case .idle: return .idle
+        case .running: return .running
+        case .needsInput: return .needsInput
+        case .done: return .done
+        case .failed: return .failed
+        }
+    }
+
+    public var needsUser: Bool { state == .needsApproval || state == .needsInput }
+
+    /// Sort order for the list: needs the user, then running, then finished, then idle.
+    public var attentionRank: Int {
+        switch state {
+        case .needsApproval, .needsInput: return 0
+        case .running: return 1
+        case .done, .failed: return 2
+        case .idle: return 3
+        }
+    }
+
+    public var displayTitle: String {
+        if let title, !title.isEmpty { return title }
+        if let cwd, !cwd.isEmpty { return URL(fileURLWithPath: cwd).lastPathComponent }
+        return agent
+    }
+
+    /// The only place session state changes in response to an agent event.
+    /// Returns nil when the session is over.
+    public static func reduce(_ current: Session?, _ decoded: DecodedEvent, agent: String,
+                              pid: Int32?, terminal: TerminalInfo, now: Date) -> Session? {
+        if decoded.event == .sessionEnded {
+            return decoded.isSubagent ? current : nil
+        }
+        let isNew = current == nil
+        var session = current ?? Session(id: key(agent: agent, sessionID: decoded.sessionID), agent: agent,
+                                         sessionID: decoded.sessionID, pid: pid, terminal: terminal,
+                                         createdAt: now, lastEventAt: now)
+        session.lastEventAt = now
+        if session.cwd == nil { session.cwd = decoded.cwd }
+
+        switch decoded.event {
+        case .permissionRequested(let id, let request):
+            session.pending.append(Pending(id: id, request: request))
+            return session
+        case .subagentStarted:
+            session.subagents += 1
+            return session
+        case .subagentStopped:
+            session.subagents = max(0, session.subagents - 1)
+            return session
+        default:
+            break
+        }
+        // Everything below describes the main turn; a subagent must not change it.
+        if decoded.isSubagent { return session }
+
+        if let title = decoded.title, !title.isEmpty { session.title = title }
+        if let cwd = decoded.cwd { session.cwd = cwd }
+
+        switch decoded.event {
+        case .sessionStart:
+            // A resumed session is a new process, possibly in another terminal.
+            if let pid { session.pid = pid }
+            if terminal != TerminalInfo() { session.terminal = terminal }
+            // SessionStart also fires after compaction in the middle of a turn, so only a new session becomes idle.
+            if isNew { session.base = .idle }
+        case .promptSubmitted:
+            session.base = .running
+            session.inputMessage = nil
+        case .inputNeeded(let message):
+            session.base = .needsInput
+            session.inputMessage = message
+        case .turnEnded:
+            session.base = .done
+        case .turnFailed:
+            session.base = .failed
+        case .interrupted:
+            session.base = .idle
+        case .permissionRequested, .subagentStarted, .subagentStopped, .sessionEnded:
+            break
+        }
+        return session
+    }
+
+    /// A permission request was answered or withdrawn.
+    public mutating func resolvePermission(id: UUID) {
+        pending.removeAll { $0.id == id }
+    }
+}
