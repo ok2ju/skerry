@@ -132,7 +132,10 @@ struct IslandRoot: View {
         }
         .fixedSize()
         .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize($0) }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // The minimums matter. With only a maximum, the frame grows to a child larger than the panel, and the
+        // hosting view then centres it. The island opens one layout pass before the panel grows, so without
+        // them it would open from the middle of its final bounds instead of from the top edge.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
     }
 }
