@@ -2,6 +2,24 @@
 
 A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
 
+A session asks to run a command. The card shows the whole request, including the fields beside the command:
+
+<img src="docs/screenshots/4-open-approve-command.png" width="560" alt="Open island with an approval card for a command: Allow, Deny, Answer in terminal">
+
+A file change shows the path, the text taken out, and the text put in:
+
+<img src="docs/screenshots/5-open-approve-edit.png" width="560" alt="Open island with an approval card for a file edit, asked by a subagent">
+
+The open island lists every session with its last prompt or reply:
+
+<img src="docs/screenshots/3-open.png" width="560" alt="Open island listing two running sessions and one finished session">
+
+Closed, it stays in the notch and says when a session finishes:
+
+<img src="docs/screenshots/2-collapsed-finished-note.png" width="560" alt="Closed island showing a note that the parser session finished">
+
+The pictures are drawn by snapshot mode from sample sessions (see [Build and run from source](#build-and-run-from-source)). The tan fill stands in for the menu bar and the wallpaper.
+
 Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; the formula has been installed and run from a local tap, release 0.1.0 and the tap repository are published, and the release has been installed with Homebrew on one Mac ([docs/release.md](docs/release.md) says exactly what has run). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
@@ -47,6 +65,8 @@ To check the look without launching the app, draw the island with sample session
 ```sh
 swift run Skerry --snapshot /tmp/skerry-snapshots
 ```
+
+The pictures at the top of this file are four of those files, copied into `docs/screenshots/`. Draw and copy them again when the look changes.
 
 Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin. Homebrew installs the two side by side in its `bin` folder.
 
@@ -121,6 +141,7 @@ Update the way you installed: `brew upgrade skerry`, or `git pull` and a new bui
 | `Tests/SkerryCoreTests` | Swift Testing suite for the core. |
 | `Formula/skerry.rb` | The Homebrew formula, to be copied into the tap repository. Its `url` and `sha256` are changed at each release. |
 | `docs/release.md` | How to make a release. |
+| `docs/screenshots` | The README's pictures, drawn by snapshot mode. |
 
 ## Licence
 

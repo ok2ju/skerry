@@ -34,6 +34,9 @@ enum Snapshot {
             send(model, "a", "PermissionRequest", #""tool_name":"Bash","tool_input":{"command":"npm test -- --watch=false auth/redirect.test.ts","description":"Run the redirect tests","timeout":120000}"#)
             write("4-open-approve-command\(suffix)", model, folder)
 
+            // One card per drawing: two make the list taller than its limit, so it scrolls, and a scrolling list is drawn empty here.
+            send(model, "a", "SessionEnd", #""reason":"exit""#)
+
             send(model, "c", "PermissionRequest", #""agent_id":"x1","agent_type":"Explore","tool_name":"Edit","tool_input":{"file_path":"/Users/me/projects/demo/src/auth/redirect.ts","old_string":"  return next(url)\n}","new_string":"  if (seen.has(url)) return home()\n  seen.add(url)\n  return next(url)\n}"}"#)
             write("5-open-approve-edit\(suffix)", model, folder)
         }
