@@ -11,7 +11,7 @@ This guide was written before the tap repository, the tag, and the release exist
 | `ruby -c Formula/skerry.rb` | Run. The syntax is accepted. |
 | `brew style`, `brew audit --formula --strict`, `brew test` | Run by the owner on the local tap (2026-12-30). Nothing raised. |
 | `brew install --HEAD` from a local tap | Run once (2026-12-30), from the clone on disk. It built and installed `skerry` and `skerry-hook`; `skerry --version` printed `0.1.0`; the programs carry no quarantine mark. |
-| `brew install` of a release, without `--HEAD` | Never run. The formula names the 0.1.0 archive, and that archive's checksum was verified, but nothing was built from it. |
+| `brew install` of a release, without `--HEAD` | Run by the owner (2026-12-30): release 0.1.0 built from its archive, from the public tap, and Skerry runs from it. |
 | `brew services start skerry` | Run by the owner (2026-12-30): island with no Dock icon and no Gatekeeper warning, Claude Code sessions and approval cards, tab jump, "Quit" stays quit, back after login. |
 | The tag and the GitHub release | `v0.1.0` exists (2026-12-30). |
 | The tap repository | `ok2ju/homebrew-tap` is public and holds the 0.1.0 formula (2026-12-30). |

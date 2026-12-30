@@ -2,7 +2,7 @@
 
 A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
 
-Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; the formula has been installed and run from a local tap, and release 0.1.0 and the tap repository are published, but nobody has installed from the release yet ([docs/release.md](docs/release.md) says exactly what has run). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
+Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; the formula has been installed and run from a local tap, release 0.1.0 and the tap repository are published, and the release has been installed with Homebrew on one Mac ([docs/release.md](docs/release.md) says exactly what has run). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
 
@@ -22,7 +22,7 @@ brew install ok2ju/tap/skerry
 brew services start skerry      # now and at each login; or run `skerry` in a terminal
 ```
 
-Release 0.1.0 is the first; installing it this way has not been tried yet.
+Release 0.1.0 is the first. It has been installed this way on one Mac so far.
 
 Update with `brew upgrade skerry`, then `brew services restart skerry`.
 
