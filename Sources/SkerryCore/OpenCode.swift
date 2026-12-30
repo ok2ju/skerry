@@ -31,6 +31,8 @@ public enum OpenCodePayload {
         if case .array(let values)? = data["resources"] { resources = values.compactMap(\.string) }
         let detail = resources.isEmpty ? (data["metadata"] ?? .null).prettyPrinted : resources.joined(separator: "\n")
         var request = ToolRequest(toolName: action, note: data["message"]?.string, detail: clipForDisplay(detail))
+        // With resources as the card's text, the metadata would otherwise be approved unseen.
+        if !resources.isEmpty { request.otherInput = unshownFields(of: data["metadata"] ?? .null, shown: []) }
         switch action {
         case "shell": request.title = "Run command"
         case "edit": request.title = "Edit file"

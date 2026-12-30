@@ -89,6 +89,13 @@ func codexStep(_ session: Session?, _ json: String, id: UUID = UUID()) -> Sessio
 
         // A description that is null, as the page allows.
         #expect(request(#""tool_name":"Bash","tool_input":{"command":"ls","description":null}"#)?.note == nil)
+
+        // Fields beside the command and the reason are listed, so none is approved unseen.
+        let extra = request(#""tool_name":"Bash","tool_input":{"command":"ls","description":"List","workdir":"/tmp"}"#)
+        #expect(extra?.otherInput?.contains(#""workdir" : "/tmp""#) == true)
+        #expect(extra?.otherInput?.contains("command") == false)
+        #expect(bash?.otherInput == nil)
+        #expect(mcp?.otherInput == nil)
     }
 
     @Test func aVeryLongPatchIsClippedForDisplay() {

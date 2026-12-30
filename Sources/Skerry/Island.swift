@@ -495,6 +495,10 @@ struct ApprovalCard: View {
             CappedScroll(maxHeight: 170) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(request.detail).font(Theme.code(11.5)).foregroundStyle(Theme.chalk)
+                    // Above the change lines, so a long change cannot push it out of sight.
+                    if let other = request.otherInput {
+                        Text(other).font(Theme.code(11.5)).foregroundStyle(Theme.fog)
+                    }
                     if request.removed != nil || request.added != nil {
                         VStack(alignment: .leading, spacing: 1) {
                             ChangeLines(text: request.removed, mark: "−", color: Theme.red)
@@ -536,9 +540,13 @@ struct ChangeLines: View {
 
     var body: some View {
         if let text, !text.isEmpty {
-            let lines = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(80)
-            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            ForEach(Array(lines.prefix(80).enumerated()), id: \.offset) { _, line in
                 Text("\(mark) \(line)").font(Theme.code(11.5)).foregroundStyle(color)
+            }
+            // No count: the text may already be cut at 4000 characters, so the number of lines left is not known.
+            if lines.count > 80 {
+                Text("… more lines, not shown").font(Theme.code(11.5)).foregroundStyle(Theme.fog)
             }
         }
     }

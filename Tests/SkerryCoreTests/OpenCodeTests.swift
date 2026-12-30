@@ -64,6 +64,9 @@ func openCodeStep(_ session: Session?, _ json: String, id: UUID = UUID()) -> Ses
         let several = try request(#""action":"shell","resources":["npm test","npm run build"],"message":"Runs the checks""#)
         #expect(several.detail == "npm test\nnpm run build")
         #expect(several.note == "Runs the checks")
+        #expect(several.otherInput == nil)
+        // Metadata beside resources is listed under them, so it is not approved unseen.
+        #expect(try request(#""action":"shell","resources":["ls"],"metadata":{"cwd":"/tmp"}"#).otherInput?.contains(#""cwd" : "/tmp""#) == true)
 
         // An action without a name of its own shows as OpenCode calls it, with its metadata when it lists no resources.
         let custom = try request(#""action":"deploy","resources":[],"metadata":{"target":"staging"}"#)

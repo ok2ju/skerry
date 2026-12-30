@@ -163,6 +163,28 @@ func event(_ name: String, _ extra: String = "") -> String {
         #expect(other?.detail.contains(#""sql" : "select 1""#) == true)
     }
 
+    @Test func noInputFieldIsLeftOffTheCard() {
+        // Fields with a place of their own are not repeated; every other one is listed.
+        let bash = request("Bash", #"{"command":"ls","description":"List","run_in_background":true,"timeout":null}"#)
+        #expect(bash?.detail == "ls")
+        #expect(bash?.otherInput?.contains(#""run_in_background" : true"#) == true)
+        #expect(bash?.otherInput?.contains("command") == false)
+        #expect(bash?.otherInput?.contains("description") == false)
+        #expect(bash?.otherInput?.contains("timeout") == false)   // null asks for nothing
+        #expect(request("Bash", #"{"command":"ls","description":"List"}"#)?.otherInput == nil)
+
+        #expect(request("Edit", #"{"file_path":"/tmp/a.txt","old_string":"a","new_string":"b","replace_all":true}"#)?
+            .otherInput?.contains(#""replace_all" : true"#) == true)
+        #expect(request("WebFetch", #"{"url":"https://example.com/a","prompt":"summarise"}"#)?
+            .otherInput?.contains(#""prompt" : "summarise""#) == true)
+        // A tool Skerry does not know, with a path: the path is the text, the rest is still listed.
+        let unknown = request("mcp__fs__write", #"{"file_path":"/tmp/a.txt","mode":"0777"}"#)
+        #expect(unknown?.detail == "/tmp/a.txt")
+        #expect(unknown?.otherInput?.contains(#""mode" : "0777""#) == true)
+        // The whole input as the text leaves nothing over.
+        #expect(request("mcp__db__query", #"{"sql":"select 1"}"#)?.otherInput == nil)
+    }
+
     @Test func veryLongFileContentIsClippedForDisplay() {
         let long = String(repeating: "x", count: 10_000)
         #expect(request("Write", #"{"file_path":"/tmp/c.txt","content":"\#(long)"}"#)?.added?.count == 4002)

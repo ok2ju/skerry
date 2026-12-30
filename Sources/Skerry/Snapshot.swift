@@ -31,7 +31,7 @@ enum Snapshot {
             model.open()
             write("3-open\(suffix)", model, folder)
 
-            send(model, "a", "PermissionRequest", #""tool_name":"Bash","tool_input":{"command":"npm test -- --watch=false auth/redirect.test.ts","description":"Run the redirect tests"}"#)
+            send(model, "a", "PermissionRequest", #""tool_name":"Bash","tool_input":{"command":"npm test -- --watch=false auth/redirect.test.ts","description":"Run the redirect tests","timeout":120000}"#)
             write("4-open-approve-command\(suffix)", model, folder)
 
             send(model, "c", "PermissionRequest", #""agent_id":"x1","agent_type":"Explore","tool_name":"Edit","tool_input":{"file_path":"/Users/me/projects/demo/src/auth/redirect.ts","old_string":"  return next(url)\n}","new_string":"  if (seen.has(url)) return home()\n  seen.add(url)\n  return next(url)\n}"}"#)

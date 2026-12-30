@@ -32,31 +32,42 @@ public enum ClaudePayload {
     private static func toolRequest(_ payload: JSONValue) -> ToolRequest {
         let tool = payload["tool_name"]?.string ?? "Tool"
         let input = payload["tool_input"] ?? .null
-        let path = input["file_path"]?.string
-        var request = ToolRequest(toolName: tool,
-                                  detail: input["command"]?.string ?? path ?? input.prettyPrinted,
-                                  agentType: payload["agent_type"]?.string)
+        // The input fields that get a place of their own on the card. Every other field goes to `otherInput`.
+        var shown: Set<String> = []
+        func take(_ key: String) -> String? {
+            guard let text = input[key]?.string else { return nil }
+            shown.insert(key)
+            return text
+        }
+        var request = ToolRequest(toolName: tool, detail: "", agentType: payload["agent_type"]?.string)
+        var detail: String?
         switch tool {
         case "Bash":
             request.title = "Run command"
-            request.note = input["description"]?.string
+            request.note = take("description")
         case "Edit":
             request.title = "Edit file"
-            request.removed = input["old_string"]?.string.map(clipForDisplay)
-            request.added = input["new_string"]?.string.map(clipForDisplay)
+            request.removed = take("old_string").map(clipForDisplay)
+            request.added = take("new_string").map(clipForDisplay)
         case "Write":
             request.title = "Write file"
-            request.added = input["content"]?.string.map(clipForDisplay)
+            request.added = take("content").map(clipForDisplay)
         case "Read":
             request.title = "Read file"
         case "WebFetch":
             request.title = "Fetch page"
-            request.detail = input["url"]?.string ?? request.detail
+            detail = take("url")
         case "WebSearch":
             request.title = "Search the web"
-            request.detail = input["query"]?.string ?? request.detail
+            detail = take("query")
         default:
             break
+        }
+        if let detail = detail ?? take("command") ?? take("file_path") {
+            request.detail = detail
+            request.otherInput = unshownFields(of: input, shown: shown)
+        } else {
+            request.detail = input.prettyPrinted   // the whole input, so no field is left over
         }
         return request
     }

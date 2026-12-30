@@ -11,19 +11,30 @@ public struct ToolRequest: Sendable, Equatable {
     /// For file changes: the text taken out and the text put in.
     public var removed: String?
     public var added: String?
+    /// Every input field that has no place of its own above, as JSON. Nil when there is none.
+    public var otherInput: String?
     /// Set when a subagent asked.
     public var agentType: String?
 
     public init(toolName: String, title: String? = nil, note: String? = nil, detail: String,
-                removed: String? = nil, added: String? = nil, agentType: String? = nil) {
+                removed: String? = nil, added: String? = nil, otherInput: String? = nil, agentType: String? = nil) {
         self.toolName = toolName
         self.title = title ?? toolName
         self.note = note
         self.detail = detail
         self.removed = removed
         self.added = added
+        self.otherInput = otherInput
         self.agentType = agentType
     }
+}
+
+/// The fields of a tool input that the card shows nowhere else, as JSON, so that Allow never approves a field the user did not see.
+/// `shown` names the fields that already have a place on the card. Null values are left out: they ask for nothing.
+func unshownFields(of input: JSONValue, shown: Set<String>) -> String? {
+    guard case .object(let fields) = input else { return nil }
+    let rest = fields.filter { !shown.contains($0.key) && $0.value != .null }
+    return rest.isEmpty ? nil : clipForDisplay(JSONValue.object(rest).prettyPrinted)
 }
 
 /// Text kept for display only. A written file or a patch can be megabytes; the card shows its start.

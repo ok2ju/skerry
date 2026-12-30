@@ -32,10 +32,16 @@ public enum CodexPayload {
         let tool = payload["tool_name"]?.string ?? "Tool"
         let input = payload["tool_input"] ?? .null
         // "Bash and apply_patch use tool_input.command while MCP tools send all the arguments."
+        let command = input["command"]?.string
+        let note = input["description"]?.string
         var request = ToolRequest(toolName: tool,
-                                  note: input["description"]?.string,
-                                  detail: input["command"]?.string.map(clipForDisplay) ?? input.prettyPrinted,
+                                  note: note,
+                                  detail: command.map(clipForDisplay) ?? input.prettyPrinted,
                                   agentType: payload["agent_type"]?.string)
+        // Without a command the whole input is the card's text already.
+        if command != nil {
+            request.otherInput = unshownFields(of: input, shown: note == nil ? ["command"] : ["command", "description"])
+        }
         switch tool {
         case "Bash": request.title = "Run command"
         // The patch text is shown as sent: its format is not part of the hook documentation, so it is not parsed.
