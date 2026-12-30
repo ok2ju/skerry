@@ -198,7 +198,9 @@ func codexStep(_ session: Session?, _ json: String, id: UUID = UUID()) -> Sessio
     @Test func theHookNamesItsAgentAndUnknownNamesAreRefused() throws {
         #expect(Agent(rawValue: "claude") == .claude)
         #expect(Agent(rawValue: "codex") == .codex)
-        #expect(Agent(rawValue: "cursor") == nil)   // the hook forwards nothing for a name it does not know
+        #expect(Agent(rawValue: "cursor") == .cursor)
+        #expect(Agent(rawValue: "opencode") == .opencode)
+        #expect(Agent(rawValue: "aider") == nil)   // the hook forwards nothing for a name it does not know
         #expect(Agent(rawValue: "") == nil)
 
         let input = Data(codexEvent("PermissionRequest", #","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"ls"}"#).utf8)
