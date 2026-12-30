@@ -2,11 +2,12 @@
 # repository (docs/release.md). It builds Skerry from source on the user's Mac, so nothing is
 # signed or notarized (docs/spec.md, section 4.12).
 #
-# Until the first release there is no `url` and no `sha256`, so the formula installs only with
-# `brew install --HEAD`. The release guide says which two lines to add.
+# `url` and `sha256` are changed by hand at each release (docs/release.md).
 class Skerry < Formula
   desc "Notch display for local AI coding agent sessions"
   homepage "https://github.com/ok2ju/skerry"
+  url "https://github.com/ok2ju/skerry/archive/refs/tags/v0.1.0.tar.gz"
+  sha256 "2023faba007ea13e3d05cf2b8e9d674f3603cfb9d110183fba9c477b982d1eb7"
   license "MIT"
   head "https://github.com/ok2ju/skerry.git", branch: "main"
 

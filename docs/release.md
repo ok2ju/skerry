@@ -4,16 +4,17 @@ How to publish a version of Skerry so that it installs with Homebrew. Skerry is 
 
 ## What has been run, and what has not
 
-This guide was written without a tap repository on GitHub, a tag, or a published release. Read it with that in mind.
+This guide was written before the tap repository, the tag, and the release existed. All three exist now; the table says what has run since.
 
 | Step | State |
 |---|---|
 | `ruby -c Formula/skerry.rb` | Run. The syntax is accepted. |
 | `brew style`, `brew audit --formula --strict`, `brew test` | Run by the owner on the local tap (2026-12-30). Nothing raised. |
 | `brew install --HEAD` from a local tap | Run once (2026-12-30), from the clone on disk. It built and installed `skerry` and `skerry-hook`; `skerry --version` printed `0.1.0`; the programs carry no quarantine mark. |
-| `brew install` of a release, without `--HEAD` | Never run. There is no release. |
+| `brew install` of a release, without `--HEAD` | Never run. The formula names the 0.1.0 archive, and that archive's checksum was verified, but nothing was built from it. |
 | `brew services start skerry` | Run by the owner (2026-12-30): island with no Dock icon and no Gatekeeper warning, Claude Code sessions and approval cards, tab jump, "Quit" stays quit, back after login. |
-| The tag, the GitHub release, the tap repository | Do not exist yet. |
+| The tag and the GitHub release | `v0.1.0` exists (2026-12-30). |
+| The tap repository | `ok2ju/homebrew-tap` is public and holds the 0.1.0 formula (2026-12-30). |
 | "Check for updates" against a real release | Never run. |
 
 The steps that need GitHub have not run, so expect to fix something there. Section 9 of the spec lists the open points by number (55 to 66).
@@ -92,7 +93,7 @@ git push -u origin main
    curl -L https://github.com/ok2ju/skerry/archive/refs/tags/v0.2.0.tar.gz | shasum -a 256
    ```
 
-5. Write the version and the checksum into `Formula/skerry.rb`. At the first release, add these two lines under `homepage`, and take out the comment at the top that says there is no `url` yet. At later releases, change them:
+5. Write the version and the checksum into `Formula/skerry.rb`. Change these two lines:
 
    ```ruby
    url "https://github.com/ok2ju/skerry/archive/refs/tags/v0.2.0.tar.gz"
@@ -129,7 +130,6 @@ brew services start skerry
 ```
 
 - The full name `ok2ju/tap/skerry` matters. Homebrew: "Non-official taps require explicit trust by default", and "Installing a fully qualified formula or cask name trusts only that item."
-- Before the first release there is no stable version: `brew install --HEAD ok2ju/tap/skerry`.
 - The build needs Swift 6, which comes with the Command Line Tools (`xcode-select --install`).
 - `brew services start skerry` starts Skerry now and at each login. `skerry` in a terminal runs it until the terminal closes.
 - Update: `brew upgrade skerry`, then `brew services restart skerry`.
