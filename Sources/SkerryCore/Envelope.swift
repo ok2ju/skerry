@@ -90,6 +90,7 @@ public struct TerminalInfo: Codable, Sendable, Equatable {
 /// The one line a hook sends to the app.
 public struct Envelope: Codable, Sendable, Equatable {
     public var v: Int
+    /// An `Agent` raw value. Kept as text so that a line from a newer hook still decodes; the app answers passthrough for a name it does not know.
     public var agent: String
     public var pid: Int32?
     public var terminal: TerminalInfo
@@ -122,5 +123,5 @@ public enum Paths {
         FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Skerry")
     }
     public static var socketPath: String { support.appending(path: "bridge.sock").path }
-    public static var marketplace: URL { support.appending(path: "marketplace") }
+    public static func marketplace(for agent: Agent) -> URL { support.appending(path: agent.marketplaceFolder) }
 }

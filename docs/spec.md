@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Section 9 lists what is still unverified.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -12,7 +12,7 @@ These come from the failure reports against the upstream project. A change that 
 
 1. **Event-driven only.** No timers that run `ps`, `lsof`, `git`, or scan transcript folders. State changes only when a hook event arrives or a watched process exits.
 2. **The hook never delays or breaks the agent.** If Skerry is not running, is slow, or crashes, the hook exits 0 with empty output and the agent behaves as if Skerry were not installed.
-3. **No edits to hook sections of agent configuration.** Claude Code hooks ship as a plugin. A hook the user removed is never reinstalled without a new explicit action.
+3. **No edits to hook sections of agent configuration.** Claude Code and Codex hooks ship as plugins, installed by each agent's own command-line tool. A hook the user removed is never reinstalled without a new explicit action. Skerry never approves its own hooks on the user's behalf (4.9).
 4. **Never take keyboard focus, never move the pointer.**
 5. **Never open a new terminal window on jump-back.** If the exact tab is unknown, activate the owning app.
 6. **No control ships unless it works.**
@@ -25,13 +25,13 @@ These come from the failure reports against the upstream project. A change that 
 | M0 | Toolchain works; real hook payloads captured (section 9). |
 | M1 | Claude Code only. Hook CLI, bridge socket, session state, notch overlay, approval card, app-level jump-back, plugin install and removal, Doctor page. |
 | M2 | Done: tmux pane jump; tab jump for Ghostty, iTerm2, and Terminal.app; visual design (4.8); open on hover; finished note; richer rows and approval cards; staying closed for a watched session; hide over full-screen apps; dismiss; auto-archive; keyboard shortcuts for allow and deny. Deferred: exact window or terminal jump for the VS Code family (4.7 says why). |
-| M3 | Codex. |
+| M3 | Done (4.9): Codex sessions in the island (idle, running, needs approval, finished), subagent count, jump-back, approval card with Allow, Deny, and Answer in terminal; a Codex plugin installed and removed with the `codex` command-line tool; Doctor and the settings window per agent. Limits set by Codex's events: no "failed" and no "needs input" state, no session title. Not tested against a real Codex. |
 | M4 | Cursor, OpenCode. |
 | M5 | Signing, notarization, own Homebrew tap, update mechanism. |
 
 Out of scope: iOS and Watch apps, status line takeover, replying to the agent from the island, usage dashboards, remote (SSH) agents, agents and terminals outside the lists above, automatic approval rules.
 
-The hook interfaces of Codex, Cursor, and OpenCode must be read from each vendor's documentation at the start of M3 and M4. Nothing in this document asserts how they work.
+Codex's hook interface was read from OpenAI's documentation at the start of M3; 4.9 records what it says. The hook interfaces of Cursor and OpenCode must be read from each vendor's documentation at the start of M4. Nothing in this document asserts how they work.
 
 ## 4. Architecture
 
@@ -39,15 +39,18 @@ One Swift package, macOS 14 or later, no third-party dependencies in M1.
 
 | Target | Kind | Role |
 |---|---|---|
-| `SkerryCore` | library | Envelope types, Claude payload decoding, session state reducer, bridge server, plugin file generation. No AppKit. |
+| `SkerryCore` | library | Envelope types, the list of agents, one payload decoder per agent, the shared session state reducer, bridge server, plugin file generation. No AppKit. |
 | `skerry-hook` | executable | Invoked by the agent's hook. Reads stdin, forwards one envelope, optionally waits for a decision. |
 | `Skerry` | executable (app) | AppKit panel with SwiftUI content, settings, Doctor page. |
 
 ```
-Claude Code ──hook──▶ skerry-hook ──Unix socket──▶ BridgeServer ──▶ SessionStore ──▶ notch UI
-                          ▲                             │
-                          └──── decision (one line) ◀───┘   (PermissionRequest only)
+Claude Code ─┐
+             ├─hook──▶ skerry-hook ──Unix socket──▶ BridgeServer ──▶ SessionStore ──▶ notch UI
+Codex ───────┘             ▲                             │
+                           └──── decision (one line) ◀───┘   (PermissionRequest only)
 ```
+
+Agents are a closed list (`Agent`: `claude`, `codex`). Each agent has its own payload decoder, which turns a raw hook payload into the shared `SessionEvent`; everything after that (reducer, list, cards, jump) is the same code for every agent. What differs per agent is written as a `switch` over `Agent`, so the compiler names every place a new agent has to be handled: payload decoding, the hook's permission output, which ancestor process is the agent, where its command-line tool is looked for, and the install and removal commands.
 
 ### 4.1 Files Skerry owns
 
@@ -56,8 +59,10 @@ Everything lives under `~/Library/Application Support/Skerry/`:
 - `bridge.sock`: Unix domain socket. Directory mode 0700, socket mode 0600.
 - `marketplace/.claude-plugin/marketplace.json`: local directory marketplace named `skerry`.
 - `marketplace/plugins/skerry/.claude-plugin/plugin.json`, `hooks/hooks.json`, `bin/skerry-hook`: the plugin. The hook binary is copied into the plugin, so hook commands do not depend on where `Skerry.app` is. The app refreshes the copy at launch when its version differs.
+- `codex-marketplace/.agents/plugins/marketplace.json`: local marketplace root for Codex, also named `skerry`.
+- `codex-marketplace/plugins/skerry/.codex-plugin/plugin.json`, `hooks/hooks.json`, `bin/skerry-hook`: the Codex plugin, with its own copy of the hook binary (4.9). The two agents get separate folders so that neither tool reads a manifest written for the other.
 
-Skerry writes no other file. Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms.
+Skerry writes no other file. Its settings (six on/off choices, 4.7) are kept by the macOS user defaults system, and "Remove everything" does not clear them. Installing the plugin makes the `claude` CLI add two entries to the user's Claude settings (`enabledPlugins`, `extraKnownMarketplaces`) and its own records under `~/.claude/plugins/`; the first-run screen states this before the user confirms. Installing the Codex plugin makes the `codex` CLI record the marketplace and the plugin in Codex's own configuration (`~/.codex/config.toml`) and copy the plugin to `~/.codex/plugins/cache/skerry/skerry/local/`; the screen states this too. Skerry itself writes nothing under `~/.claude` or `~/.codex` and reads no configuration file there.
 
 ### 4.2 Hook registration (Claude Code)
 
@@ -96,7 +101,8 @@ Hook to app, exactly one line:
 {"v":1,"agent":"claude","pid":4242,"terminal":{"bundleID":"com.mitchellh.ghostty","termProgram":"ghostty","tty":"/dev/ttys003","tmuxPane":"%3","itermSession":"w0t1p0:…"},"payload":{ …raw hook stdin, unchanged… }}
 ```
 
-- `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) whose executable path contains `claude` or ends in `/node`. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
+- `agent` is `claude` or `codex`: the first argument of `skerry-hook`. With any other name the hook forwards nothing and exits 0.
+- `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) that looks like the agent. For `claude`: the executable path contains `claude` or ends in `/node`. For `codex`: the executable's file name starts with `codex`. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
 - `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and the socket path from `TMUX` as `tmuxSocket`) and from the agent process's controlling terminal. Every field is optional.
 - The raw payload is decoded in `SkerryCore`, not in the hook, so the hook binary rarely changes.
 
@@ -108,7 +114,7 @@ App to hook, only when the payload's `hook_event_name` is `PermissionRequest`, a
 {"decision":"passthrough"}
 ```
 
-The hook maps this to Claude Code's documented output:
+The hook maps this to the agent's documented output. Claude Code and Codex document the same shape for `PermissionRequest`:
 
 - allow: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
 - deny: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"…"}}}`
@@ -199,6 +205,7 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Without a notch, the collapsed island shows only the light, centred, unless a session needs the user.
 - Snapshot mode: `Skerry --snapshot <folder>` draws the island with sample sessions into PNG files and exits. It needs no display. It shows the still states only (collapsed, finished note, open, approval cards, with and without a notch); motion and scrolling content cannot be drawn this way.
 - Row summaries skip blank lines and lines that start with `<` (injected markup), and show the first remaining line.
+- Sessions of every agent share one list. A row's tooltip starts with the agent's name ("Claude Code", "Codex"); nothing else in the row depends on the agent.
 
 ### 4.8 Visual design
 
@@ -223,9 +230,67 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 - **Buttons:** Allow is a filled chalk capsule with black text; Deny is an outlined capsule; "Answer in terminal" is plain text.
 - **Words:** sentence case, plain verbs, no all-caps labels.
 - Menu bar item: Open settings, Doctor, Quit. No Dock icon.
-- First run: lists the files and commands from 4.1 and 4.2 and asks before installing.
+- First run: lists the files and commands from 4.1, 4.2, and 4.9 and asks before installing. There is one Install button per agent; nothing is installed for an agent until its button is clicked. The window opens by itself at launch only while no agent has the plugin installed.
 - Doctor: per agent, whether the CLI was found, plugin installed, hook binary present and current, time of last event.
 - Look: see 4.8. No theme setting.
+
+### 4.9 Codex
+
+Everything in this section comes from OpenAI's Codex documentation, read 2026-12-30 (section 8). None of it was run against a real Codex: the build sandbox has no `codex` CLI and may not touch `~/.codex`.
+
+**What Codex offers.** Codex has lifecycle hooks: a command that receives one JSON object on stdin when an event happens. The documented events are `SessionStart`, `SessionEnd`, `SubagentStart`, `SubagentStop`, `UserPromptSubmit`, `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PreCompact`, `PostCompact`, `Stop`, `Interrupt`, `PreModelRequest`, and `PostModelRequest`. Every payload carries `session_id`, `transcript_path`, `cwd`, `hook_event_name`, and `model`; subagent hooks use the parent's `session_id`. A `PermissionRequest` hook may allow the request, deny it, or decline to decide, so the approval card is possible. Codex also has a `notify` setting (one event, `agent-turn-complete`); Skerry does not use it, because it is an entry in the user's `config.toml` and the hooks already report the end of a turn.
+
+**How the hooks are installed (hard rule 3).** Codex reads hooks from `~/.codex/hooks.json`, from `[hooks]` in `config.toml`, from a trusted project's `.codex/` folder, and from an enabled plugin (`hooks/hooks.json` in the plugin root). Skerry uses the plugin and nothing else, so it never edits a hook section. Install and removal run the documented CLI and nothing else:
+
+```
+codex plugin marketplace add "<support dir>/codex-marketplace"
+codex plugin add skerry@skerry
+codex plugin remove skerry@skerry
+codex plugin marketplace remove skerry
+```
+
+"Remove everything" runs the last two for Codex as well as the Claude Code commands in 4.2. Doctor runs `codex plugin list --json` and looks in its `installed` array for an entry with `name` and `marketplaceName` both `skerry` that is not `"enabled": false`.
+
+**The user must trust the hooks, in Codex.** Codex does not run a plugin's hooks until the user has reviewed and trusted them: "Installing or enabling a plugin doesn't automatically trust its hooks." The review is the `/hooks` command inside Codex. Skerry cannot do this step and does not try to: it never passes `--dangerously-bypass-hook-trust` and never writes Codex's trust records. The settings window tells the user to open `/hooks` after installing. Doctor cannot see whether the hooks are trusted; the time of the last Codex event is the only evidence that they run. Codex asks for a new review when a bundled script changes.
+
+**Updates.** Codex runs its own copy of the plugin (`~/.codex/plugins/cache/skerry/skerry/local/`), not Skerry's folder, so refreshing the hook binary in Skerry's folder at launch does not reach Codex. The documentation names no CLI command that refreshes a local plugin's copy. Removing and installing again ("Remove everything", then Install) is the only route this document can name, and Codex will then ask for the review again. Doctor's "Hook binary present and current" line therefore describes Skerry's copy, and says so for Codex. The hook binary rarely changes (4.3), which keeps this rare.
+
+**Hook registration.** `hooks/hooks.json` registers one command, `"${PLUGIN_ROOT}/bin/skerry-hook" codex`:
+
+| Event | Mode | Purpose |
+|---|---|---|
+| `SessionStart` | async | Create or resume the session. Also fires after compaction (`source` is `compact`), which the reducer already handles. |
+| `UserPromptSubmit` | async | State `running`; carries `prompt`. |
+| `PermissionRequest` | blocking, `statusMessage` "Waiting for your answer in Skerry", no `timeout` (Codex's default of 600 s applies) | Approval card. |
+| `Stop` | async | Turn ended; carries `last_assistant_message`. |
+| `Interrupt` | async | Turn interrupted; state `idle`. Codex gives this hook 1 s. |
+| `SubagentStart`, `SubagentStop` | async | Subagent count on the parent session. |
+| `SessionEnd` | blocking | Remove the session. Codex always runs this hook synchronously and gives it 1 s; the hook needs at most 0.6 s (4.4). |
+
+`async` is Codex's documented background mode: Codex does not wait for the hook. `PreToolUse` and `PostToolUse` are not registered, for the same reason as in 4.2. `PreCompact`, `PostCompact`, `PreModelRequest`, and `PostModelRequest` are not registered: they change nothing the island shows.
+
+**Payload mapping** (`CodexPayload`):
+
+- `session_id` and `cwd` as for Claude Code. Codex sends no session title, so the title is the folder name.
+- An event with `agent_id` belongs to a subagent (4.6).
+- `PermissionRequest`: `tool_name` `Bash` is "Run command" with `tool_input.command`; `apply_patch` is "Edit files" with the patch text from `tool_input.command`, shown as Codex sent it (first 4000 characters), because the patch format is not part of the hook documentation and is not parsed; any other tool shows its name and its input as formatted JSON. `tool_input.description`, when present, is the reason line.
+- The hook's reply uses the same output as Claude Code (4.3); Codex documents the identical shape. Skerry never returns `updatedInput`, `updatedPermissions`, or `interrupt`, which Codex says fail closed.
+
+**Codex waits for the hook before it asks.** The documentation says Codex waits for a command hook to finish, that `PermissionRequest` runs when Codex "is about to ask for approval", and that the normal prompt follows only "if no matching hook decides". So, unlike Claude Code, Codex's own prompt is not on screen while a card is pending, and a card nobody answers holds the agent. To keep hard rule 2:
+
+- While the hook waits, Codex shows the status message "Waiting for your answer in Skerry" in its own interface.
+- Skerry hands the request straight back (passthrough, so Codex asks in the terminal) when the card would not be seen or is not needed: when the island is not visible on screen at that moment (for example hidden in a full-screen Space), and when the user is looking at the session's terminal (the check in 4.7; with that setting off, the card always shows).
+- "Answer in terminal" hands the request back, as for Claude Code.
+- No `timeout` is set, so Codex ends the hook after its default 600 s. The connection closes and the card goes. The documentation does not say what Codex does then; the design assumes its own prompt follows.
+- After a hand-back the row shows "running", although Codex is waiting at its own prompt. The same is true for Claude Code after "Answer in terminal".
+
+**Limits that come from Codex's events.** They are not filled in by polling.
+
+- No "failed" state: Codex has no event for a turn that ends in an error. Such a turn shows as finished if `Stop` fires, and stays "running" if it does not.
+- No "needs input" state: Codex has no notification event.
+- A card appears only when Codex itself would ask: `PermissionRequest` "doesn't run for commands that don't need approval".
+- `SessionEnd` fires when Codex closes normally, when an open conversation is archived or deleted, or 30 minutes after a conversation went idle with no client attached. A session also leaves the list when its process exits (4.6), or by dismissal and auto-archive (4.7).
+- Hooks do not run for tasks that Codex runs in the cloud.
 
 ## 5. Edge cases
 
@@ -253,6 +318,15 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 | Request arrives while a full-screen app is in front | Panel is not in that Space. Shortcuts do not act, because the panel is not visible. |
 | Two cards, the target is resolved | The next card becomes the target and cannot be answered by shortcut for 1 s. |
 | Another app uses the same key combination | It keeps working whenever no card can be answered by shortcut. |
+| `codex` not in a known location | Doctor reports it and lists where it looked (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`). The Codex Install button is disabled. |
+| Codex plugin installed, hooks not yet trusted in `/hooks` | Codex sends nothing. Doctor shows the plugin as installed and "no event since launch" for Codex; the settings window names the `/hooks` step. |
+| Hooks turned off in Codex (`[features] hooks = false`) | Same as above: no events. Skerry does not read Codex's configuration to find out. |
+| Codex request while the island is hidden, or while the user looks at that terminal | Handed back at once; Codex asks in the terminal. No card. |
+| Codex card pending, the user moves to a full-screen Space | The card is not visible there. Codex waits until the user comes back and answers, or until its 600 s hook timeout. |
+| Codex card not answered for 600 s | Codex ends the hook; the card is removed. |
+| Same `session_id` from Claude Code and from Codex | Two sessions: the key includes the agent. |
+| Non-default `CODEX_HOME` | Not supported. Skerry runs `codex` with the app's environment, which does not include variables set in a shell profile, so the plugin could be installed into a different Codex home from the one the user's sessions use. |
+| `skerry-hook` called with an unknown agent name | Forwards nothing, exits 0. |
 
 ## 6. Security
 
@@ -261,6 +335,7 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 - "Allow" is sent only on a click in the card, or on the allow shortcut once the user has turned shortcuts on (4.7 lists the conditions). There is no auto-approve.
 - Values sent to `tmux` and `osascript` (pane id, tty) are validated and passed as arguments. Script text is constant.
 - Payload text is displayed, never executed or interpolated into a shell command.
+- Codex's hook trust review belongs to the user. Skerry never bypasses it and never records trust for its own hooks (4.9).
 
 ## 7. Validation
 
@@ -274,6 +349,9 @@ Automated (`swift test`, Swift Testing):
 - Jump and watch: tty and pane validation; the tty is the last `osascript` argument and appears in no script line; no script contains a command that creates a window or tab; the tmux answer is parsed into the clients viewing the pane; "looking at" is true only for a front tab that matches.
 - Dismiss and auto-archive: which states may be dismissed; a finished session is archived only with the same finish time and no pending request.
 - Shortcut target: stays while pending, moves only when resolved, and is not armed for the first second.
+- Codex payload decoding: each registered event, subagent events, events Skerry does not register, and a turn through the shared reducer. The fixtures are written from the documented fields (4.9); they are not captured from a real Codex run.
+- Codex plugin: the generated `hooks.json` holds the events in 4.9, only `PermissionRequest` and `SessionEnd` block, and no `timeout` is set; the marketplace and plugin files have the documented names and fields (checked without writing them, because the build sandbox refuses atomic writes; the shared write step is covered by the Claude Code plugin test); the answer of `codex plugin list --json` is read as installed only for an enabled `skerry` entry of the `skerry` marketplace.
+- Agents: the install and removal commands are exactly those in 4.2 and 4.9; which executable counts as the agent process; an unknown agent name forwards nothing.
 
 Connection tests run over a socket pair, so they need no socket file. Three tests do need one, or the system temporary folder, and fail in a sandbox that forbids binding Unix sockets.
 
@@ -289,6 +367,7 @@ Manual, on a real Mac (cannot run in the build sandbox):
 - Enter full screen in any app: the island is gone in that Space and back in the others.
 - Dismiss a finished row; wait out the 30 minutes for another.
 - Turn shortcuts on: both combinations answer the marked card and nothing else; with the island collapsed or hidden they do nothing; the keys reach other apps when no card is open.
+- Codex, none of it done yet: install the plugin from the settings window; trust the hooks with `/hooks`; a session appears, runs, finishes, and leaves; allow, deny, and Answer in terminal each reach Codex; with the session's tab in front, or the island hidden, Codex asks in the terminal at once; with Skerry not running, Codex behaves as if the plugin were not installed; Remove everything leaves no `skerry` entry in `codex plugin list` or `codex plugin marketplace list`.
 
 ## 8. References
 
@@ -299,6 +378,17 @@ Claude Code documentation, read 2026-12-30:
 - Plugin CLI: https://code.claude.com/docs/en/plugins/cli-reference
 - Plugin loading: https://code.claude.com/docs/en/plugins/loading
 - Marketplaces: https://code.claude.com/docs/en/plugin-marketplaces
+
+Codex documentation (OpenAI), read 2026-12-30. The `developers.openai.com/codex/...` addresses now redirect to `learn.chatgpt.com/docs/...`; each page was read as Markdown by adding `.md` to its address.
+
+- Hooks (events, payload fields, outputs, `async`, `timeout`, `statusMessage`, trust review, plugin-bundled hooks, turning hooks off): https://learn.chatgpt.com/docs/hooks (reached from https://developers.openai.com/codex/hooks)
+- Plugin packaging (plugin folder, `.codex-plugin/plugin.json`, marketplace file, `codex plugin marketplace` commands, the plugin cache, `PLUGIN_ROOT`, hook trust): https://developers.openai.com/plugins/build/plugins (reached from https://developers.openai.com/codex/plugins/build)
+- Plugins overview: https://learn.chatgpt.com/docs/plugins
+- CLI commands (`codex plugin add`, `list`, `remove`, `codex plugin marketplace`, and the fields of their `--json` output): https://learn.chatgpt.com/docs/developer-commands. The page's command tables are not in its Markdown form; the argument form `PLUGIN@MARKETPLACE` was read from the CLI source, https://github.com/openai/codex/blob/main/codex-rs/cli/src/plugin_cmd.rs
+- Install methods (standalone installer, npm, Homebrew cask): https://learn.chatgpt.com/docs/codex/cli. The installer script, https://chatgpt.com/codex/install.sh, places the binary in `~/.local/bin`.
+- `notify`: https://learn.chatgpt.com/docs/config-file/config-advanced
+- Hook input schemas (cross-check of field names; the hooks page says the `main` branch may be ahead of the release): https://github.com/openai/codex/tree/main/codex-rs/hooks/schema/generated
+- The repository's `docs/` folder (https://github.com/openai/codex/tree/main/docs) was listed. It has no page on hooks or plugins; `docs/config.md` mentions hooks only for administrators (`allow_managed_hooks_only`).
 
 Terminal scripting, read 2026-12-30:
 
@@ -342,6 +432,25 @@ Still open. The documentation was silent or could not be read in full on these:
 12. Keyboard shortcuts, as a whole: never run. In particular: that `RegisterEventHotKey` needs no Accessibility or Input Monitoring permission (the SDK header does not mention permissions); that macOS lets an app register Control-Option-Command-Return and Control-Option-Command-Escape; that `isOnActiveSpace` or the panel's occlusion state says "no" when the panel is hidden in a full-screen Space (if both wrongly say "yes", a shortcut could answer a card the user cannot see; if either wrongly says "no" on a normal Space, the shortcuts never act).
 13. The look of the dismiss button and of the shortcut line on a real screen. The dismiss button is in the snapshots; the shortcut line is not, because snapshot mode registers no shortcuts.
 14. Motion. The still states are checked with snapshot mode. The open and close animation was accepted on a real screen (2026-12-30). The finished note appearing and scrolling content can only be judged on a real screen and are not yet confirmed.
+
+Codex (milestone 3). Nothing below was run: no `codex` CLI was available and `~/.codex` was off limits. The test fixtures are written from the documented fields, not captured from a real run.
+
+15. Whether the install works as written: that `codex plugin marketplace add` accepts Skerry's folder (a marketplace file at `.agents/plugins/marketplace.json` with one local plugin), that `codex plugin add skerry@skerry` installs it without a question on the terminal, and that a plugin with only `.codex-plugin/plugin.json`, `hooks/hooks.json`, and a binary is accepted. The marketplace entry's `category` ("Productivity") and `policy.authentication` ("ON_INSTALL") are the documentation's example values; their other allowed values were not listed.
+16. Whether the Codex CLI loads hooks from a plugin installed this way. The hooks page says an enabled plugin's hooks load and are reviewed with `/hooks` in the CLI; the packaging page says "Lifecycle hooks are supported for plugins installed manually in Codex desktop". If the CLI does not load them, Codex support shows nothing, and the fallback is to show the user the lines for `~/.codex/hooks.json` to add by hand.
+17. Whether `${PLUGIN_ROOT}` is expanded in a hook command written with double quotes (the documentation's example is unquoted; its other examples show that commands run through a shell), and whether the copied hook binary keeps its executable bit in Codex's plugin cache.
+18. Whether Codex closes the hook's stdin after the JSON object. The hook reads to end of file, as it does for Claude Code.
+19. Whether `async` hooks receive the same payload and whether Codex objects to a hook that prints nothing for `Stop` and `SubagentStop` (the page says exit 0 with no output is success, and also that these two "expect JSON on stdout").
+20. Whether Codex's own prompt is really absent while a `PermissionRequest` hook waits, and what Codex does when that hook reaches the 600 s default timeout. The hand-back rules in 4.9 follow from the first; if Codex shows its prompt at the same time, they are unnecessary but harmless.
+21. Whether the status message is shown in the Codex terminal while the hook waits.
+22. Whether the island counts as visible (`isOnActiveSpace` and occlusion state, point 12) when a Codex request arrives. A wrong "no" hands every Codex request back, so no Codex card ever shows; a wrong "yes" in a full-screen Space holds Codex for up to 600 s. A request that arrives as the very first event after Skerry starts may also be handed back, because the panel has no size yet.
+23. Which process is Codex: the rule "file name starts with `codex`" is a guess, since the documentation does not name the process. If it never matches, Codex sessions have no `pid` and no tty: they are removed only by `SessionEnd`, dismissal, or auto-archive, and jump-back stops at the app. If the hook's parent is a long-lived Codex service instead of the terminal program, the tty is missing in the same way.
+24. Whether Codex hooks inherit `__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX`, and `TMUX_PANE` from the terminal. The documentation states only the working directory and the plugin variables.
+25. The shape of `tool_input` beyond what the page states (`command` for `Bash` and `apply_patch`, optional `description`), and the tool name of a "managed-network approval". Anything else is shown as JSON.
+26. What `/clear` and a forked or resumed conversation do to `session_id`. If a new id starts without a `SessionEnd` for the old one, the old row stays until it is archived, dismissed, or Codex exits.
+27. Whether `agent_id` is present on a subagent's `PermissionRequest` in the released Codex. It is in the `main` branch schema but not in the page's field table. Without it the request still shows, on the same session, without the subagent label.
+28. The exact shape of `codex plugin list --json`. The page names the arrays and the entry fields; the parser needs `installed`, `name`, `marketplaceName`, and optionally `enabled`.
+29. Where Homebrew and npm put `codex`. The pages give the install commands only; `/opt/homebrew/bin` and `/usr/local/bin` are the usual places, and `~/.local/bin` is read from the installer script.
+30. Sessions run from the ChatGPT desktop app. The documentation says plugin hooks run there too, so such sessions may appear in the island; what their terminal fields hold is unknown.
 
 ## 10. Decisions
 

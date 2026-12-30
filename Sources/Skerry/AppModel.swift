@@ -3,10 +3,18 @@ import Observation
 import SkerryCore
 
 struct Doctor: Equatable {
+    /// What Doctor found for one agent.
+    struct AgentReport: Equatable {
+        var cliPath: String?
+        var hookCurrent = false
+        var pluginInstalled = false
+    }
+
     var bridgeError: String?
-    var claudePath: String?
-    var hookCurrent = false
-    var pluginInstalled = false
+    var agents: [Agent: AgentReport] = [:]
+
+    subscript(agent: Agent) -> AgentReport { agents[agent] ?? AgentReport() }
+    var anyPluginInstalled: Bool { agents.values.contains(where: \.pluginInstalled) }
 }
 
 /// Owns every session. State changes only here, and only from a hook event, a closed connection, or a process exit.
@@ -57,7 +65,8 @@ final class AppModel {
     private(set) var doctor = Doctor()
     private(set) var busy = false
     private(set) var commandLog = ""
-    private(set) var lastEventAt: Date?
+    /// When each agent last sent an event Skerry understood. For Codex this is the only sign that its hooks are trusted and run.
+    private(set) var lastEventAt: [Agent: Date] = [:]
 
     @ObservationIgnored private let server = BridgeServer(socketPath: Paths.socketPath)
     /// Which session each open permission request belongs to.
@@ -111,15 +120,15 @@ final class AppModel {
     // MARK: Events
 
     func receive(_ id: UUID, _ envelope: Envelope) {
-        guard envelope.agent == "claude",
-              let decoded = ClaudePayload.decode(envelope.payload, requestID: id) else {
+        guard let agent = Agent(rawValue: envelope.agent),
+              let decoded = agent.decode(envelope.payload, requestID: id) else {
             server.reply(id, Decision(.passthrough))   // never leave a hook waiting on something we cannot show
             return
         }
-        let key = Session.key(agent: envelope.agent, sessionID: decoded.sessionID)
+        let key = Session.key(agent: agent, sessionID: decoded.sessionID)
         let current = sessions.first { $0.id == key }
-        lastEventAt = Date()
-        guard let session = Session.reduce(current, decoded, agent: envelope.agent, pid: envelope.pid,
+        lastEventAt[agent] = Date()
+        guard let session = Session.reduce(current, decoded, agent: agent, pid: envelope.pid,
                                            terminal: envelope.terminal, now: Date()) else {
             remove(key)
             return
@@ -128,7 +137,7 @@ final class AppModel {
         switch decoded.event {
         case .permissionRequested:
             requestOwner[id] = key
-            announce(key)   // needs the user: open and stay open
+            announce(key, request: id)   // needs the user: open and stay open
         case .inputNeeded where session.needsUser:
             announce(key)
         case .turnEnded where !decoded.isSubagent, .turnFailed where !decoded.isSubagent:
@@ -243,9 +252,17 @@ final class AppModel {
     }
 
     /// Opens the island for a session that needs the user, or shows the finished note, unless the user is
-    /// already looking at that session's terminal.
-    private func announce(_ key: String) {
-        guard let terminal = sessions.first(where: { $0.id == key })?.terminal else { return }
+    /// already looking at that session's terminal. `request` is the permission request that caused this, if any.
+    private func announce(_ key: String, request: UUID? = nil) {
+        guard let session = sessions.first(where: { $0.id == key }) else { return }
+        let terminal = session.terminal
+        // Codex shows its own prompt only after the hook returns, so a card that is not seen, or not needed
+        // because the terminal is in front of the user, would hold the agent. Such a request goes straight back.
+        let handBack = session.agent.promptWaitsForHook ? request : nil
+        if let handBack, !islandIsVisible() {
+            answer(handBack, Decision(.passthrough))
+            return
+        }
         // The terminal is asked only when its app is in front and it can be asked; otherwise nothing is spent.
         guard quietWhenWatching, let bundleID = terminal.bundleID, let script = TerminalTarget.tabScripts[bundleID],
               NSWorkspace.shared.frontmostApplication?.bundleIdentifier == bundleID else {
@@ -253,7 +270,11 @@ final class AppModel {
             return
         }
         Task {
-            if await !isWatching(terminal, frontTab: script.front) { show(key) }
+            if await !isWatching(terminal, frontTab: script.front) {
+                show(key)
+            } else if let handBack {
+                answer(handBack, Decision(.passthrough))
+            }
         }
     }
 
@@ -353,45 +374,52 @@ final class AppModel {
 
     private func writePluginFiles() {
         guard let bundledHook else { return }
-        do {
-            try ClaudePlugin.write(marketplace: Paths.marketplace, hookBinary: bundledHook, version: "0.1.0")
-        } catch {
-            commandLog += "Could not write plugin files: \(error.localizedDescription)\n"
+        for agent in Agent.allCases {
+            do {
+                try agent.writePlugin(marketplace: Paths.marketplace(for: agent), hookBinary: bundledHook, version: "0.1.0")
+            } catch {
+                commandLog += "Could not write the \(agent.displayName) plugin files: \(error.localizedDescription)\n"
+            }
         }
     }
 
     func refreshDoctor() async {
         var result = Doctor(bridgeError: doctor.bridgeError)
-        let cli = ClaudeCLI.locate()
-        result.claudePath = cli?.path
-        if let bundledHook {
-            result.hookCurrent = FileManager.default.contentsEqual(
-                atPath: bundledHook.path, andPath: ClaudePlugin.hookBinary(in: Paths.marketplace).path)
-        }
-        if let cli {
-            let listing = await runTool(cli, ["plugin", "list", "--json"])
-            result.pluginInstalled = listing.status == 0 && listing.output.contains(ClaudePlugin.installID)
+        for agent in Agent.allCases {
+            var report = Doctor.AgentReport()
+            let cli = agent.locateCLI()
+            report.cliPath = cli?.path
+            if let bundledHook {
+                report.hookCurrent = FileManager.default.contentsEqual(
+                    atPath: bundledHook.path, andPath: agent.hookBinary(in: Paths.marketplace(for: agent)).path)
+            }
+            if let cli {
+                let listing = await runTool(cli, agent.listCommand)
+                report.pluginInstalled = listing.status == 0 && agent.pluginIsInstalled(listOutput: listing.output)
+            }
+            result.agents[agent] = report
         }
         doctor = result
     }
 
-    /// Runs only from the Install button. Skerry never installs or reinstalls on its own.
-    func install() async {
-        guard let cli = ClaudeCLI.locate(), !busy else { return }
+    /// Runs only from an Install button. Skerry never installs or reinstalls on its own.
+    func install(_ agent: Agent) async {
+        guard let cli = agent.locateCLI(), !busy else { return }
         busy = true
         defer { busy = false }
         writePluginFiles()
-        await runLogged(cli, ["plugin", "marketplace", "add", Paths.marketplace.path])
-        await runLogged(cli, ["plugin", "install", ClaudePlugin.installID, "--scope", "user"])
+        for command in agent.installCommands(marketplace: Paths.marketplace(for: agent)) {
+            await runLogged(cli, command)
+        }
         await refreshDoctor()
     }
 
     func removeEverything() async {
         guard !busy else { return }
         busy = true
-        if let cli = ClaudeCLI.locate() {
-            await runLogged(cli, ["plugin", "uninstall", ClaudePlugin.installID])
-            await runLogged(cli, ["plugin", "marketplace", "remove", ClaudePlugin.name])
+        for agent in Agent.allCases {
+            guard let cli = agent.locateCLI() else { continue }
+            for command in agent.removeCommands { await runLogged(cli, command) }
         }
         server.stop()
         try? FileManager.default.removeItem(at: Paths.support)
@@ -400,18 +428,16 @@ final class AppModel {
 
     private func runLogged(_ cli: URL, _ arguments: [String]) async {
         let result = await runTool(cli, arguments)
-        commandLog += "$ claude \(arguments.joined(separator: " "))\n\(result.output)"
+        commandLog += "$ \(cli.lastPathComponent) \(arguments.joined(separator: " "))\n\(result.output)"
         if !result.output.hasSuffix("\n") { commandLog += "\n" }
         if result.status != 0 { commandLog += "exit \(result.status)\n" }
     }
 }
 
-enum ClaudeCLI {
-    /// Fixed install locations only. The user's shell profile is never sourced.
-    static let searchPaths = ["~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"]
-
-    static func locate() -> URL? {
-        searchPaths.map { ($0 as NSString).expandingTildeInPath }
+extension Agent {
+    /// The agent's command-line tool, from its fixed install locations.
+    func locateCLI() -> URL? {
+        cliSearchPaths.map { ($0 as NSString).expandingTildeInPath }
             .first { FileManager.default.isExecutableFile(atPath: $0) }
             .map { URL(fileURLWithPath: $0) }
     }
@@ -433,7 +459,7 @@ func runTool(_ executable: URL, _ arguments: [String]) async -> (status: Int32, 
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments
-            // An npm install of Claude Code needs node, which a GUI app's PATH does not include.
+            // An npm install of an agent's CLI needs node, which a GUI app's PATH does not include.
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = "\(executable.deletingLastPathComponent().path):/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
             process.environment = environment

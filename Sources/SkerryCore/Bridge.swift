@@ -251,23 +251,24 @@ public final class BridgeServer: @unchecked Sendable {
 /// The whole behaviour of the hook executable, kept here so it can be tested.
 public enum Hook {
     /// Returns the bytes to print on stdout, or nil to print nothing. Never throws: any failure is "print nothing".
-    public static func run(input: Data, agent: String, pid: Int32?, terminal: TerminalInfo, socketPath: String) -> Data? {
+    public static func run(input: Data, agent: Agent, pid: Int32?, terminal: TerminalInfo, socketPath: String) -> Data? {
         guard let line = envelopeLine(input: input, agent: agent, pid: pid, terminal: terminal) else { return nil }
         guard let reply = BridgeClient.send(line.data, socketPath: socketPath, waitForReply: line.wantsReply),
               let decision = try? JSONDecoder().decode(Decision.self, from: reply) else { return nil }
-        return ClaudeOutput.permission(decision)
+        return agent.permissionOutput(decision)
     }
 
     /// The line to send, and whether the event waits for a decision. Nil for input that is not JSON or is too large.
-    static func envelopeLine(input: Data, agent: String, pid: Int32?, terminal: TerminalInfo) -> (data: Data, wantsReply: Bool)? {
+    static func envelopeLine(input: Data, agent: Agent, pid: Int32?, terminal: TerminalInfo) -> (data: Data, wantsReply: Bool)? {
         guard input.count <= hookMaxInputBytes,
               let payload = try? JSONDecoder().decode(JSONValue.self, from: input) else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
-        guard var line = try? encoder.encode(Envelope(agent: agent, pid: pid, terminal: terminal, payload: payload)) else {
+        guard var line = try? encoder.encode(Envelope(agent: agent.rawValue, pid: pid, terminal: terminal, payload: payload)) else {
             return nil
         }
         line.append(0x0A)
+        // Claude Code and Codex both name the event that can be answered "PermissionRequest".
         return (line, payload["hook_event_name"]?.string == "PermissionRequest")
     }
 }

@@ -18,7 +18,7 @@ let stopInput = Data(#"{"hook_event_name":"Stop","session_id":"s1"}"#.utf8)
 let terminal = TerminalInfo(bundleID: "com.example.term")
 
 func line(_ input: Data) -> Data {
-    Hook.envelopeLine(input: input, agent: "claude", pid: 42, terminal: terminal)!.data
+    Hook.envelopeLine(input: input, agent: .claude, pid: 42, terminal: terminal)!.data
 }
 
 func deadline(seconds: Double = 2) -> UInt64 {
@@ -131,10 +131,10 @@ func connect(to server: BridgeServer) -> Int32 {
     }
 
     @Test func hookRejectsInputThatIsNotJSONOrIsTooLarge() {
-        #expect(Hook.envelopeLine(input: Data("not json".utf8), agent: "claude", pid: nil, terminal: terminal) == nil)
-        #expect(Hook.envelopeLine(input: Data(count: hookMaxInputBytes + 1), agent: "claude", pid: nil, terminal: terminal) == nil)
-        #expect(Hook.envelopeLine(input: stopInput, agent: "claude", pid: nil, terminal: terminal)?.wantsReply == false)
-        #expect(Hook.envelopeLine(input: permissionInput, agent: "claude", pid: nil, terminal: terminal)?.wantsReply == true)
+        #expect(Hook.envelopeLine(input: Data("not json".utf8), agent: .claude, pid: nil, terminal: terminal) == nil)
+        #expect(Hook.envelopeLine(input: Data(count: hookMaxInputBytes + 1), agent: .claude, pid: nil, terminal: terminal) == nil)
+        #expect(Hook.envelopeLine(input: stopInput, agent: .claude, pid: nil, terminal: terminal)?.wantsReply == false)
+        #expect(Hook.envelopeLine(input: permissionInput, agent: .claude, pid: nil, terminal: terminal)?.wantsReply == true)
     }
 }
 
@@ -143,7 +143,7 @@ func temporarySocketPath() -> String {
 }
 
 func runHook(_ input: Data, _ path: String) -> String? {
-    Hook.run(input: input, agent: "claude", pid: 42, terminal: terminal, socketPath: path)
+    Hook.run(input: input, agent: .claude, pid: 42, terminal: terminal, socketPath: path)
         .map { String(decoding: $0, as: UTF8.self) }
 }
 
@@ -226,8 +226,8 @@ func answeringServer(_ path: String, _ decision: Decision) throws -> BridgeServe
         try Data("#!/bin/sh\n".utf8).write(to: binary)
         let marketplace = root.appending(path: "marketplace")
 
-        try ClaudePlugin.write(marketplace: marketplace, hookBinary: binary, version: "0.1.0")
-        try ClaudePlugin.write(marketplace: marketplace, hookBinary: binary, version: "0.1.0")   // repeatable
+        try Agent.claude.writePlugin(marketplace: marketplace, hookBinary: binary, version: "0.1.0")
+        try Agent.claude.writePlugin(marketplace: marketplace, hookBinary: binary, version: "0.1.0")   // repeatable
 
         func object(_ path: String) throws -> [String: Any] {
             try JSONSerialization.jsonObject(with: Data(contentsOf: marketplace.appending(path: path))) as! [String: Any]
@@ -238,7 +238,7 @@ func answeringServer(_ path: String, _ decision: Decision) throws -> BridgeServe
         #expect(try object("plugins/skerry/.claude-plugin/plugin.json")["version"] as? String == "0.1.0")
         #expect(try object("plugins/skerry/hooks/hooks.json")["hooks"] != nil)
 
-        let installed = ClaudePlugin.hookBinary(in: marketplace)
+        let installed = Agent.claude.hookBinary(in: marketplace)
         #expect(FileManager.default.isExecutableFile(atPath: installed.path))
         #expect(FileManager.default.contentsEqual(atPath: installed.path, andPath: binary.path))
     }
