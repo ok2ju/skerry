@@ -103,6 +103,13 @@ public struct Session: Sendable, Equatable, Identifiable {
 
     public var needsUser: Bool { state == .needsApproval || state == .needsInput }
 
+    /// The user may remove a finished or failed row.
+    public var canDismiss: Bool { state == .done || state == .failed }
+
+    /// Auto-archive takes a finished row only when nothing happened since that turn ended:
+    /// the same finish time and no pending request. A failed row stays until dismissed.
+    public func canArchive(finishedAt stamp: Date) -> Bool { state == .done && finishedAt == stamp }
+
     /// Sort order for the list: needs the user, then running, then finished, then idle.
     public var attentionRank: Int {
         switch state {
@@ -186,4 +193,28 @@ public struct Session: Sendable, Equatable, Identifiable {
     public mutating func resolvePermission(id: UUID) {
         pending.removeAll { $0.id == id }
     }
+}
+
+/// The one permission request a keyboard shortcut answers, and since when.
+public struct ShortcutTarget: Sendable, Equatable {
+    public let id: UUID
+    public let since: Date
+
+    /// How long a request must have been the target before a shortcut may answer it. A card that disappears
+    /// as the user presses the keys must not pass that press on to the next card.
+    public static let armDelay: TimeInterval = 1
+
+    public init(id: UUID, since: Date) {
+        self.id = id
+        self.since = since
+    }
+
+    /// The target stays while its request is pending, so a request that arrives later never takes its place.
+    /// Otherwise the first of `pending` (the top card) becomes the target, from `now`.
+    public static func next(after current: ShortcutTarget?, pending: [UUID], now: Date) -> ShortcutTarget? {
+        if let current, pending.contains(current.id) { return current }
+        return pending.first.map { ShortcutTarget(id: $0, since: now) }
+    }
+
+    public func isArmed(at now: Date) -> Bool { now.timeIntervalSince(since) >= Self.armDelay }
 }
