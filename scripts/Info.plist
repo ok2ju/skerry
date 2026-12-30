@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Info.plist of Skerry.app. docs/spec.md, section 4.12, gives the reason for each key.
+  CFBundleShortVersionString and CFBundleVersion are not here: scripts/release.sh adds them from `Skerry --version`.
+  The bundle identifier is also written in Casks/skerry.rb; the release script checks that the two agree.
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleExecutable</key>
+	<string>Skerry</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.ok2ju.skerry</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Skerry</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Skerry asks your terminal to show the tab of the session you click, and to say which tab is in front, so that it can stay closed for a session you are already looking at.</string>
+</dict>
+</plist>
