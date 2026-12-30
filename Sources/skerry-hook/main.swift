@@ -40,7 +40,7 @@ signal(SIGPIPE, SIG_IGN)
 guard let agent = CommandLine.arguments.count > 1 ? Agent(rawValue: CommandLine.arguments[1]) : .claude else { exit(0) }
 let input = FileHandle.standardInput.readDataToEndOfFile()
 let process = agentProcess(agent)
-let terminal = TerminalInfo(environment: ProcessInfo.processInfo.environment, tty: process.flatMap(ttyPath))
+let terminal = agent.terminal(environment: ProcessInfo.processInfo.environment, tty: process.flatMap(ttyPath))
 if let output = Hook.run(input: input, agent: agent, pid: process.map { Int32($0.pbi_pid) },
                          terminal: terminal, socketPath: Paths.socketPath) {
     FileHandle.standardOutput.write(output)

@@ -5,9 +5,13 @@ import SkerryCore
 struct Doctor: Equatable {
     /// What Doctor found for one agent.
     struct AgentReport: Equatable {
+        /// The agent's command-line tool. For Cursor, which has none that Skerry uses: its settings folder, `~/.cursor`.
         var cliPath: String?
         var hookCurrent = false
+        /// The integration is in place: plugin installed, OpenCode plugin file current, or Skerry's lines in Cursor's hooks file.
         var pluginInstalled = false
+        /// Cursor only: the events that have no Skerry entry in `~/.cursor/hooks.json`.
+        var missingEvents: [String] = []
     }
 
     var bridgeError: String?
@@ -389,13 +393,25 @@ final class AppModel {
             var report = Doctor.AgentReport()
             let cli = agent.locateCLI()
             report.cliPath = cli?.path
+            let hook = agent.hookBinary(in: Paths.marketplace(for: agent))
             if let bundledHook {
-                report.hookCurrent = FileManager.default.contentsEqual(
-                    atPath: bundledHook.path, andPath: agent.hookBinary(in: Paths.marketplace(for: agent)).path)
+                report.hookCurrent = FileManager.default.contentsEqual(atPath: bundledHook.path, andPath: hook.path)
             }
-            if let cli {
-                let listing = await runTool(cli, agent.listCommand)
-                report.pluginInstalled = listing.status == 0 && agent.pluginIsInstalled(listOutput: listing.output)
+            switch agent {
+            case .claude, .codex:
+                if let cli {
+                    let listing = await runTool(cli, agent.listCommand)
+                    report.pluginInstalled = listing.status == 0 && agent.pluginIsInstalled(listOutput: listing.output)
+                }
+            case .cursor:
+                // The user's file is read and compared, nothing more. Skerry never writes it.
+                let folder = CursorHooks.userFile.deletingLastPathComponent().path
+                report.cliPath = FileManager.default.fileExists(atPath: folder) ? folder : nil
+                report.missingEvents = CursorHooks.missingEvents(in: try? Data(contentsOf: CursorHooks.userFile), hook: hook)
+                report.pluginInstalled = report.missingEvents.isEmpty
+            case .opencode:
+                // Installed means the file is there and is what this version writes; otherwise Install writes it again.
+                report.pluginInstalled = (try? String(contentsOf: OpenCodePlugin.file, encoding: .utf8)) == OpenCodePlugin.source(hook: hook)
             }
             result.agents[agent] = report
         }
@@ -404,12 +420,29 @@ final class AppModel {
 
     /// Runs only from an Install button. Skerry never installs or reinstalls on its own.
     func install(_ agent: Agent) async {
-        guard let cli = agent.locateCLI(), !busy else { return }
+        guard !busy else { return }
         busy = true
         defer { busy = false }
         writePluginFiles()
-        for command in agent.installCommands(marketplace: Paths.marketplace(for: agent)) {
-            await runLogged(cli, command)
+        let hook = agent.hookBinary(in: Paths.marketplace(for: agent))
+        switch agent {
+        case .claude, .codex:
+            guard let cli = agent.locateCLI() else { return }
+            for command in agent.installCommands(marketplace: Paths.marketplace(for: agent)) {
+                await runLogged(cli, command)
+            }
+        case .cursor:
+            // Cursor's hooks live in the user's own file. Skerry hands over the lines and writes nothing.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(CursorHooks.snippet(hook: hook), forType: .string)
+            commandLog += "Copied the Cursor hook lines. Add them to \(CursorHooks.userFile.path) yourself, then click Check again.\n"
+        case .opencode:
+            do {
+                try OpenCodePlugin.write(to: OpenCodePlugin.file, hook: hook)
+                commandLog += "Wrote \(OpenCodePlugin.file.path)\n"
+            } catch {
+                commandLog += "Could not write \(OpenCodePlugin.file.path): \(error.localizedDescription)\n"
+            }
         }
         await refreshDoctor()
     }
@@ -418,8 +451,15 @@ final class AppModel {
         guard !busy else { return }
         busy = true
         for agent in Agent.allCases {
-            guard let cli = agent.locateCLI() else { continue }
-            for command in agent.removeCommands { await runLogged(cli, command) }
+            switch agent {
+            case .claude, .codex:
+                guard let cli = agent.locateCLI() else { continue }
+                for command in agent.removeCommands { await runLogged(cli, command) }
+            // The user's hooks file is not Skerry's to change; the confirmation asks the user to delete the lines.
+            case .cursor: break
+            // Skerry's own file, and nothing else in OpenCode's folder.
+            case .opencode: try? FileManager.default.removeItem(at: OpenCodePlugin.file)
+            }
         }
         server.stop()
         try? FileManager.default.removeItem(at: Paths.support)

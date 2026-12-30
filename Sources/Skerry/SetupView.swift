@@ -13,8 +13,9 @@ struct SetupView: View {
             GroupBox("Doctor") {
                 VStack(alignment: .leading, spacing: 6) {
                     check(model.doctor.bridgeError == nil, "Bridge socket listening", model.doctor.bridgeError)
-                    // One column per agent, in the same order, so the two can be compared line by line.
-                    HStack(alignment: .top, spacing: 16) {
+                    // One cell per agent, each with the same lines in the same order and its own install control.
+                    LazyVGrid(columns: [GridItem(.flexible(), alignment: .topLeading), GridItem(.flexible(), alignment: .topLeading)],
+                              alignment: .leading, spacing: 14) {
                         ForEach(Agent.allCases, id: \.self) { agent in
                             report(agent).frame(maxWidth: .infinity, alignment: .leading)
                         }
@@ -45,24 +46,27 @@ struct SetupView: View {
                 .padding(4)
             }
             GroupBox("What installing does") {
-                Text("""
-                Skerry keeps its files in ~/Library/Application Support/Skerry: a socket, and one plugin per agent with a copy of its hook. Nothing is installed for an agent until you click its Install button.
-                Claude Code: Install runs "claude plugin marketplace add" and "claude plugin install skerry@skerry --scope user". Claude Code then records the plugin in its own settings (enabledPlugins, extraKnownMarketplaces) and under ~/.claude/plugins. No hook is written into your settings.json. Sessions that are already running pick the plugin up after a restart or /reload-plugins.
-                Codex: Install runs "codex plugin marketplace add" and "codex plugin add skerry@skerry". Codex then records the plugin in its own configuration (~/.codex/config.toml) and keeps a copy under ~/.codex/plugins. No hook is written into your hooks.json or config.toml. Codex runs a plugin's hooks only after you approve them: start a new Codex session, open /hooks, and trust the Skerry hooks. Skerry cannot do this for you.
-                While a Codex request waits for your answer in the island, Codex does not show its own prompt. "Answer in terminal" brings it up, and Codex stops waiting by itself after 10 minutes. Codex reports no failed turns and no "needs input", so those states appear for Claude Code only.
-                Remove everything undoes these commands, deletes the Skerry folder, and quits.
-                """)
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
-            }
-            HStack {
-                ForEach(Agent.allCases, id: \.self) { agent in
-                    Button("Install \(agent.displayName) plugin") { Task { await model.install(agent) } }
-                        .disabled(model.busy || model.doctor[agent].cliPath == nil || model.doctor[agent].pluginInstalled)
+                ScrollView {
+                    Text("""
+                    Skerry keeps its files in ~/Library/Application Support/Skerry: a socket, and for each agent a copy of its hook. Nothing is installed for an agent until you click its button.
+                    Claude Code: Install runs "claude plugin marketplace add" and "claude plugin install skerry@skerry --scope user". Claude Code then records the plugin in its own settings (enabledPlugins, extraKnownMarketplaces) and under ~/.claude/plugins. No hook is written into your settings.json. Sessions that are already running pick the plugin up after a restart or /reload-plugins.
+                    Codex: Install runs "codex plugin marketplace add" and "codex plugin add skerry@skerry". Codex then records the plugin in its own configuration (~/.codex/config.toml) and keeps a copy under ~/.codex/plugins. No hook is written into your hooks.json or config.toml. Codex runs a plugin's hooks only after you approve them: start a new Codex session, open /hooks, and trust the Skerry hooks. Skerry cannot do this for you.
+                    While a Codex request waits for your answer in the island, Codex does not show its own prompt. "Answer in terminal" brings it up, and Codex stops waiting by itself after 10 minutes. Codex reports no failed turns and no "needs input".
+                    OpenCode: Install writes one file, \(OpenCodePlugin.file.path), which OpenCode loads as a plugin. It is the only file Skerry keeps outside its own folder, and nothing is written into your opencode.json. A request waits in the island the same way as for Codex, for at most 10 minutes, and only when OpenCode's rules say "ask". OpenCode rows are named after their folder, have no "needs input", and a click brings the app that runs OpenCode's server to the front, not a tab.
+                    Cursor: Cursor reads hooks only from your own file, \(CursorHooks.userFile.path), and Skerry does not write into it. "Copy Cursor hooks" puts the lines below on the clipboard; save them as that file, or add the four entries to the "hooks" object you already have. Doctor reads the file to see whether they are there. Cursor has no event for its own permission prompt, so there is no approval card for Cursor: its rows show idle, running, finished, and failed, and a click brings Cursor to the front.
+                    Remove everything undoes the two plugin commands, deletes the OpenCode plugin file and the Skerry folder, and quits. It cannot take the lines out of Cursor's hooks file: delete them yourself.
+                    """)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(CursorHooks.snippet(hook: Agent.cursor.hookBinary(in: Paths.marketplace(for: .cursor))))
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 4)
                 }
-                Spacer()
+                .frame(height: 200)
+                .padding(4)
             }
             HStack {
                 Button("Check again") { Task { await model.refreshDoctor() } }
@@ -82,28 +86,55 @@ struct SetupView: View {
             }
         }
         .padding(20)
-        .frame(width: 620)
-        .confirmationDialog("Remove the Skerry plugins from Claude Code and Codex, delete Skerry's folder, and quit?",
+        .frame(width: 680)
+        .confirmationDialog("Remove the Skerry plugins from Claude Code, Codex, and OpenCode, delete Skerry's folder, and quit? Skerry's lines in Cursor's hooks file stay until you delete them.",
                             isPresented: confirmingRemoval.projectedValue) {
             Button("Remove everything", role: .destructive) { Task { await model.removeEverything() } }
         }
     }
 
-    /// Doctor's findings for one agent: CLI, hook copy, plugin, and the time of its last event.
+    /// Doctor's findings for one agent: CLI, hook copy, integration, the time of its last event, and its install control.
     private func report(_ agent: Agent) -> some View {
         let found = model.doctor[agent]
         let name = agent.displayName
-        // Codex does not run a plugin's hooks until the user trusts them, and Skerry cannot see whether that happened.
-        let trustHint = agent == .codex && found.pluginInstalled && model.lastEventAt[agent] == nil
+        let noEventYet = found.pluginInstalled && model.lastEventAt[agent] == nil
+        // Where the tool or folder was looked for, what the integration is called, and what to say before the first event.
+        let looked: String, integration: String, hint: String?, button: String
+        switch agent {
+        case .claude:
+            looked = "Looked in: \(agent.cliSearchPaths.joined(separator: ", "))"
+            integration = "\(name) plugin installed"
+            hint = nil
+            button = "Install \(name) plugin"
+        case .codex:
+            looked = "Looked in: \(agent.cliSearchPaths.joined(separator: ", "))"
+            integration = "\(name) plugin installed"
+            // Codex does not run a plugin's hooks until the user trusts them, and Skerry cannot see whether that happened.
+            hint = noEventYet ? "No event yet. Codex runs the hooks only after you trust them: open /hooks in Codex." : nil
+            button = "Install \(name) plugin"
+        case .cursor:
+            looked = "No ~/.cursor folder"
+            integration = "Skerry hooks in ~/.cursor/hooks.json"
+            hint = found.pluginInstalled ? nil : "Missing: \(found.missingEvents.joined(separator: ", ")). Skerry does not write this file."
+            button = "Copy Cursor hooks"
+        case .opencode:
+            looked = "Looked in: \(agent.cliSearchPaths.joined(separator: ", ")). Not needed to install."
+            integration = "\(name) plugin file present and current"
+            hint = nil
+            button = "Install \(name) plugin"
+        }
+        // The two plugins are installed by the agent's own tool; the other two controls need no tool.
+        let needsCLI = agent == .claude || agent == .codex
         return VStack(alignment: .leading, spacing: 6) {
-            check(found.cliPath != nil, "\(name) CLI found",
-                  found.cliPath ?? "Looked in: \(agent.cliSearchPaths.joined(separator: ", "))")
+            check(found.cliPath != nil, agent == .cursor ? "Cursor settings folder found" : "\(name) CLI found",
+                  found.cliPath ?? looked)
             check(found.hookCurrent, "Hook binary present and current",
                   agent == .codex ? "Skerry's copy. Codex runs the copy it made when the plugin was installed." : nil)
-            check(found.pluginInstalled, "\(name) plugin installed",
-                  trustHint ? "No event yet. Codex runs the hooks only after you trust them: open /hooks in Codex." : nil)
+            check(found.pluginInstalled, integration, hint)
             Text("Last event: \(model.lastEventAt[agent]?.formatted(date: .omitted, time: .standard) ?? "none since launch")")
                 .foregroundStyle(.secondary)
+            Button(button) { Task { await model.install(agent) } }
+                .disabled(model.busy || found.pluginInstalled || (needsCLI && found.cliPath == nil))
         }
     }
 

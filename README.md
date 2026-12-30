@@ -2,15 +2,15 @@
 
 A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
 
-Status: milestones 1 to 3 (Claude Code and Codex). Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
+Status: milestones 1 to 4 (Claude Code, Codex, Cursor, and OpenCode). Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
 
 - Event-driven only. No polling of processes, git, or transcript folders.
 - The hook never delays or breaks the agent: if Skerry is not running, the agent behaves as if Skerry were not installed.
-- No hook is written into your agent configuration (`settings.json`, `hooks.json`, `config.toml`). Hooks ship as a plugin for each agent, installed by that agent's own command-line tool, and only when you click its Install button.
+- Skerry never writes into a file you own (`settings.json`, `hooks.json`, `config.toml`, `opencode.json`). For Claude Code and Codex, hooks ship as a plugin installed by that agent's own command-line tool. For OpenCode, Skerry writes one plugin file of its own into OpenCode's plugin folder. For Cursor, which reads hooks only from your own `~/.cursor/hooks.json`, Skerry shows you the lines and you add them. Each of these happens only when you click that agent's button.
 - It never takes keyboard focus and never moves the pointer.
-- "Remove everything" removes the plugins and every file Skerry created.
+- "Remove everything" removes the plugins and every file Skerry created. The lines you added to Cursor's hooks file are yours to delete.
 
 ## Build and run
 
@@ -40,6 +40,8 @@ On first launch a window lists what installing does. There is one Install button
 
 - **Install Claude Code plugin**, then restart running Claude Code sessions (or run `/reload-plugins` in them).
 - **Install Codex plugin**, then start a new Codex session, run `/hooks` in it, and trust the Skerry hooks. Codex does not run a plugin's hooks until you have done this, and Skerry cannot do it for you.
+- **Install OpenCode plugin** writes `~/.config/opencode/plugins/skerry.js`. OpenCode loads plugins from that folder by itself.
+- **Copy Cursor hooks** puts four hook entries on the clipboard. Save them as `~/.cursor/hooks.json`, or add them to the `hooks` object of the file you already have. Then click "Check again": Doctor reads the file and says whether the entries are there.
 
 ## Codex
 
@@ -49,6 +51,24 @@ Codex sessions share the island with Claude Code sessions: idle, running, needs 
 - A card that nobody answers goes away after 10 minutes, when Codex stops waiting for the hook.
 - Codex reports no failed turns, no "needs input", and no session title, so a Codex row is named after its folder and never shows those two states.
 - After a Skerry update, Codex keeps running its own copy of the hook. To refresh it, use "Remove everything" and install again; Codex then asks you to review the hooks again.
+
+## Cursor
+
+Cursor's documentation now lives at docs.grok.com and calls the product Grok Build; the hooks file is still `~/.cursor/hooks.json`. Cursor sessions show as idle, running, finished, or failed, and a click on a row brings Cursor to the front. What Cursor's hooks do not allow:
+
+- No approval card. Cursor has no event for its own permission prompt. Its only permission hooks run before every shell command, whether or not Cursor would ask, so a card there would stop commands you have already allowed. While Cursor waits for your answer, its row shows "running".
+- No "needs input", no subagent count, and no session title. A Cursor row is named after its folder.
+- Skerry's four entries run a small program at the start and end of a session and of a turn. Sending a prompt waits for it: a few milliseconds, and at most 0.6 seconds if Skerry is not answering.
+- The terminal program `grok` (Grok Build's Terminal UI) has its own hooks and is not supported yet.
+
+## OpenCode
+
+OpenCode sessions (OpenCode V2) show as running, needs approval, finished, or failed, with the approval card. A session appears at its first prompt. What differs comes from OpenCode itself:
+
+- A card appears only when OpenCode's permission rules say "ask". While it waits, OpenCode does not show its own prompt. **Answer in terminal** brings it up, a hidden island hands the request back at once, and the plugin stops waiting after 10 minutes.
+- OpenCode runs plugins in one background server shared by all your terminals, so Skerry does not know which tab a session is in. A click on a row brings the app that started that server to the front; there is no tab jump and no "stay closed while you are looking".
+- No "needs input", no subagent count, and no session title. A subagent may show as a row of its own.
+- A row leaves when the session is deleted or archived in OpenCode, when OpenCode's server exits, or by "×" and the 30 minute rule.
 
 ## Settings
 
@@ -63,14 +83,14 @@ In the menu bar item, under "Settings and Doctor…":
 | Remove finished sessions from the list after 30 minutes | on | The row goes; the session is untouched and returns at its next event. Failed rows stay until you remove them with "×". |
 | Allow and deny from the keyboard | off | Control-Option-Command-Return allows and Control-Option-Command-Escape denies the card that shows these keys, and only while that card is open on screen. |
 
-A click on a row brings its terminal to the front: the exact tab in Ghostty, iTerm2, and Terminal.app, the exact pane in tmux, and the app only for VS Code and its forks.
+A click on a row brings its terminal to the front: the exact tab in Ghostty, iTerm2, and Terminal.app, the exact pane in tmux, and the app only for VS Code and its forks, for Cursor sessions, and for OpenCode sessions.
 
 ## Layout
 
 | Path | Role |
 |---|---|
-| `Sources/SkerryCore` | Envelope types, the list of agents (`Agent.swift`), one payload decoder and plugin per agent (`Claude.swift`, `Codex.swift`), the shared session state reducer, bridge socket. No AppKit. |
-| `Sources/skerry-hook` | The executable the agents' hooks run (`skerry-hook claude`, `skerry-hook codex`). Forwards one event; waits for a decision only on permission requests. |
+| `Sources/SkerryCore` | Envelope types, the list of agents (`Agent.swift`), one payload decoder per agent with its plugin or hook lines (`Claude.swift`, `Codex.swift`, `Cursor.swift`, `OpenCode.swift`), the shared session state reducer, bridge socket. No AppKit. |
+| `Sources/skerry-hook` | The executable the agents' hooks run (`skerry-hook claude`, `codex`, `cursor`, `opencode`; for OpenCode it is started by Skerry's plugin). Forwards one event; waits for a decision only on permission requests. |
 | `Sources/Skerry` | The app: notch panel, session list, approval card, terminal jump, keyboard shortcuts, settings and Doctor window. |
 | `Tests/SkerryCoreTests` | Swift Testing suite for the core. |
 

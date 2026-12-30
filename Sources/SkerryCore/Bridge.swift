@@ -253,13 +253,16 @@ public enum Hook {
     /// Returns the bytes to print on stdout, or nil to print nothing. Never throws: any failure is "print nothing".
     public static func run(input: Data, agent: Agent, pid: Int32?, terminal: TerminalInfo, socketPath: String) -> Data? {
         guard let line = envelopeLine(input: input, agent: agent, pid: pid, terminal: terminal) else { return nil }
-        guard let reply = BridgeClient.send(line.data, socketPath: socketPath, waitForReply: line.wantsReply),
-              let decision = try? JSONDecoder().decode(Decision.self, from: reply) else { return nil }
-        return agent.permissionOutput(decision)
+        let reply = BridgeClient.send(line.data, socketPath: socketPath, waitForReply: line.wantsReply)
+        let decision = reply.flatMap { try? JSONDecoder().decode(Decision.self, from: $0) }
+        // Without a decision the agent's plain output is printed, whether or not the app could be reached.
+        return decision.flatMap(agent.permissionOutput) ?? line.plainOutput
     }
 
-    /// The line to send, and whether the event waits for a decision. Nil for input that is not JSON or is too large.
-    static func envelopeLine(input: Data, agent: Agent, pid: Int32?, terminal: TerminalInfo) -> (data: Data, wantsReply: Bool)? {
+    /// The line to send, whether the event waits for a decision, and what to print when there is none.
+    /// Nil for input that is not JSON or is too large.
+    static func envelopeLine(input: Data, agent: Agent, pid: Int32?,
+                             terminal: TerminalInfo) -> (data: Data, wantsReply: Bool, plainOutput: Data?)? {
         guard input.count <= hookMaxInputBytes,
               let payload = try? JSONDecoder().decode(JSONValue.self, from: input) else { return nil }
         let encoder = JSONEncoder()
@@ -268,7 +271,6 @@ public enum Hook {
             return nil
         }
         line.append(0x0A)
-        // Claude Code and Codex both name the event that can be answered "PermissionRequest".
-        return (line, payload["hook_event_name"]?.string == "PermissionRequest")
+        return (line, agent.wantsDecision(payload), agent.plainOutput(payload))
     }
 }
