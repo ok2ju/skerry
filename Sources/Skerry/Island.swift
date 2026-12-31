@@ -530,7 +530,7 @@ struct CardHeading: View {
     }
 }
 
-/// A button's word across the button's whole width, with its key combination when a shortcut would press it.
+/// A button's word, with its key combination when a shortcut would press it.
 struct KeyedLabel: View {
     let text: String
     let key: String?
@@ -540,7 +540,6 @@ struct KeyedLabel: View {
             Text(text)
             if let key { Text(key).font(Theme.code(10.5)).opacity(0.6) }
         }
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -556,7 +555,6 @@ struct AnswerInTerminal: View {
             model.jump(to: session)
         }
         .buttonStyle(IslandButton(kind: .quiet))
-        .frame(maxWidth: .infinity)
     }
 }
 
@@ -627,7 +625,7 @@ struct ApprovalCard: View {
                 Text(counts(diff, request)).font(Theme.code(11.5)).foregroundStyle(Theme.fog)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            // Deny on the left, Allow on the right, equally wide.
+            // Deny and Allow at the left, each as wide as its word; "Answer in terminal" at the right of the same line.
             HStack(spacing: 8) {
                 Button { model.answer(pending.id, .denied) } label: {
                     KeyedLabel(text: "Deny", key: isTarget ? Hotkeys.denyLabel : nil)
@@ -637,8 +635,9 @@ struct ApprovalCard: View {
                     KeyedLabel(text: "Allow", key: isTarget ? Hotkeys.allowLabel : nil)
                 }
                 .buttonStyle(IslandButton(kind: .primary))
+                Spacer()
+                AnswerInTerminal(session: session, pending: pending, model: model)
             }
-            AnswerInTerminal(session: session, pending: pending, model: model)
         }
     }
 }
@@ -706,6 +705,7 @@ struct QuestionCard: View {
                 .background(.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
             AnswerInTerminal(session: session, pending: pending, model: model)
+                .frame(maxWidth: .infinity)
         }
     }
 }
