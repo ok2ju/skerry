@@ -74,6 +74,14 @@ git push -u origin main
    git commit -am "chore: release 0.2.0"
    ```
 
+   With the Command Line Tools and no Xcode, `swift test` can fail with `error: Build failed` and `plugin for module 'TestingMacros' not found`. With Swift 6.4.2 the same command passed on one run and failed on the next (2026-12-31). Pass the plugin's folder yourself, as the README says under "Build and run from source":
+
+   ```sh
+   swift test -Xswiftc -plugin-path -Xswiftc /Library/Developer/CommandLineTools/usr/lib/swift/host/plugins/testing
+   ```
+
+   `--build-system native` is not a way out: it fails with `no such module 'Testing'`. `swift build` is not affected, so the Homebrew build is not either.
+
 2. Tag the commit and push both:
 
    ```sh
