@@ -301,7 +301,8 @@ public struct Session: Sendable, Equatable, Identifiable {
         case .idle: return .idle
         case .running: return .running
         case .needsInput: return .needsInput
-        case .done: return .done
+        // A turn that ended while its subagents still work is not finished for the user (docs/spec.md, 4.6).
+        case .done: return subagents > 0 ? .running : .done
         case .failed: return .failed
         }
     }
@@ -363,6 +364,8 @@ public struct Session: Sendable, Equatable, Identifiable {
             session.subagents += 1
             return session
         case .subagentStopped:
+            // The last subagent of a turn that already ended: the session finishes now, not when the turn ended.
+            if session.subagents == 1, session.base == .done { session.finishedAt = now }
             session.subagents = max(0, session.subagents - 1)
             return session
         default:

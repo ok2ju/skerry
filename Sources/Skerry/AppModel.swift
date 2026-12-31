@@ -149,7 +149,10 @@ final class AppModel {
             announce(key, request: id)   // needs the user: open and stay open
         case .inputNeeded where session.needsUser:
             announce(key)
-        case .turnEnded where !decoded.isSubagent, .turnFailed where !decoded.isSubagent:
+        // A turn that ended while subagents worked finishes when the last of them stops. Until then the row
+        // is running, so the note for the turn's own end does not show.
+        case .turnEnded where !decoded.isSubagent, .turnFailed where !decoded.isSubagent,
+             .subagentStopped where current?.subagents == 1 && session.base == .done:
             announce(key)
             scheduleArchive(session)
         default:

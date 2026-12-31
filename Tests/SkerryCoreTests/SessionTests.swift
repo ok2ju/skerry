@@ -74,13 +74,44 @@ func event(_ name: String, _ extra: String = "") -> String {
 
         session = step(session, event("Stop"))
         session = step(session, event("SessionStart", sub))
-        #expect(session?.state == .done)
+        #expect(session?.base == .done)
         session = step(session, event("SessionEnd", sub))
         #expect(session != nil)   // a subagent ending is not the session ending
 
         session = step(session, event("SubagentStop", sub))
         session = step(session, event("SubagentStop", sub))
         #expect(session?.subagents == 0)   // never negative
+    }
+
+    @Test func aTurnThatEndedIsRunningUntilItsLastSubagentStops() throws {
+        func reduce(_ session: Session?, _ json: String, _ seconds: TimeInterval) throws -> Session {
+            let decoded = try #require(ClaudePayload.decode(payload(json), requestID: UUID()))
+            return try #require(Session.reduce(session, decoded, agent: .claude, pid: nil, terminal: TerminalInfo(),
+                                               now: Date(timeIntervalSince1970: seconds)))
+        }
+        let sub = #","agent_id":"a1","agent_type":"Explore""#
+        var session = try reduce(nil, event("UserPromptSubmit"), 100)
+        session = try reduce(session, event("SubagentStart", sub), 110)
+        session = try reduce(session, event("SubagentStart", sub), 111)
+        session = try reduce(session, event("Stop"), 120)
+        let turnEnd = try #require(session.finishedAt)
+        #expect(session.state == .running)   // the main turn ended, two subagents work on
+        #expect(!session.canDismiss)
+        #expect(!session.canArchive(finishedAt: turnEnd))
+
+        session = try reduce(session, event("SubagentStop", sub), 130)
+        #expect(session.state == .running)
+        session = try reduce(session, event("SubagentStop", sub), 140)
+        #expect(session.state == .done)
+        #expect(session.finishedAt == Date(timeIntervalSince1970: 140))   // finished when the last one stopped
+        #expect(!session.canArchive(finishedAt: turnEnd))   // the turn's own archive action does nothing
+
+        session = try reduce(session, event("SubagentStop", sub), 150)
+        #expect(session.finishedAt == Date(timeIntervalSince1970: 140))   // a stray stop moves nothing
+
+        var failed = try reduce(nil, event("SubagentStart", sub), 100)
+        failed = try reduce(failed, event("StopFailure"), 110)
+        #expect(failed.state == .failed)   // a failure is not hidden by a subagent
     }
 
     @Test func subagentPermissionRequestOnUnknownSessionStillShows() {

@@ -18,6 +18,12 @@ The open island lists every session with its agent, its terminal, how long it ha
 
 <img src="docs/screenshots/3-open.png" width="560" alt="Open island listing two running sessions and one finished session, each with tags for the agent and the terminal">
 
+A small dot beside a session's light means that its subagents are at work. A session whose main turn ended keeps the running light until the last of them stops:
+
+<img src="docs/screenshots/7-open-subagents.png" width="560" alt="Open island with two running sessions whose lights carry a small dot: one waits for 2 subagents, one runs with 1 subagent">
+
+<img src="docs/screenshots/8-collapsed-subagents.png" width="560" alt="Closed island whose running light carries the small subagent dot">
+
 Closed, it stays in the notch and says when a session finishes:
 
 <img src="docs/screenshots/2-collapsed-finished-note.png" width="560" alt="Closed island showing a note that the parser session finished">
@@ -85,7 +91,7 @@ On first launch a window lists what installing does. There is one Install button
 
 ## Rows, cards, and questions
 
-- A row shows the session's light and title, a tag for the agent, a tag for the terminal app, and how long the session has been in its present state. Under that: your last prompt, and a state line. For a running session the state line names the tool in use ("Editing redirect.ts"); for a finished one it shows the agent's last words. With the pointer on a row it says "click to jump".
+- A row shows the session's light and title, a tag for the agent, a tag for the terminal app, and how long the session has been in its present state. Under that: your last prompt, and a state line. For a running session the state line names the tool in use ("Editing redirect.ts"); for a finished one it shows the agent's last words. A session whose main turn ended while its subagents still work is not finished: it keeps the running light and reads "Waiting for 2 subagents" until the last one stops. While subagents work, the light carries a small dot at its upper right. With the pointer on a row it says "click to jump".
 - The tool in use comes from a `PreToolUse` hook, for Claude Code and Codex. It runs one short program per tool call, in the background: the agent does not wait for it. A plugin installed by an earlier version does not have this hook, and Skerry's Install button is off while a plugin is installed. To get the hook, run `claude plugin uninstall skerry@skerry` and click **Install Claude Code plugin** again; for Codex run `codex plugin remove skerry@skerry`, click **Install Codex plugin**, and trust the hooks again with `/hooks`.
 - A file change shows as a line diff, computed from the two texts the agent sent. Skerry does not read your files, so the diff has no line numbers.
 - When Claude Code asks a question (`AskUserQuestion`), the card shows the options and a click answers. This works for one question with one choice. Several questions, several choices, and an answer of your own go to the terminal with **Answer in terminal**. Claude Code's documentation gives the shape of the answer but does not say that the question reaches Skerry's hook, so this card has not been confirmed against a real session; if it never shows, the question is asked in the terminal as before.

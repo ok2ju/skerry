@@ -49,6 +49,19 @@ enum Snapshot {
             send(model, "e", "UserPromptSubmit", #""session_title":"Ship the redirect fix","prompt":"open a pull request for the redirect fix""#, minutesAgo: 2)
             send(model, "e", "PermissionRequest", #""tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which branch should the pull request target?","header":"Branch","multiSelect":false,"options":[{"label":"main","description":"Ships with the next release"},{"label":"release-0.2","description":"Patch for the current release"},{"label":"Both","description":"Two pull requests"}]}]}"#)
             write("6-open-ask\(suffix)", model, folder)
+
+            // Subagents: a session whose main turn ended while two of them work on, and one that runs with one.
+            send(model, "e", "SessionEnd", #""reason":"exit""#)
+            send(model, "f", "UserPromptSubmit", #""session_title":"Audit the API routes","prompt":"check every route for missing auth""#, minutesAgo: 12)
+            send(model, "f", "SubagentStart", #""agent_id":"x1","agent_type":"Explore""#, minutesAgo: 11)
+            send(model, "f", "SubagentStart", #""agent_id":"x2","agent_type":"Explore""#, minutesAgo: 11)
+            send(model, "f", "Stop", #""last_assistant_message":"Two agents are reading the routes.""#, minutesAgo: 10)
+            send(model, "d", "SubagentStart", #""turn_id":"t1","agent_id":"a1","agent_type":"explorer""#,
+                 cwd: "/Users/me/projects/tools", agent: .codex)
+            model.open()
+            write("7-open-subagents\(suffix)", model, folder)
+            model.closeByClick()
+            write("8-collapsed-subagents\(suffix)", model, folder)
         }
     }
 

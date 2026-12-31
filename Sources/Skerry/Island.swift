@@ -194,6 +194,8 @@ extension Session.State {
 /// The session's light. Each state has its own shape as well as its own colour.
 struct Beacon: View {
     let state: Session.State
+    /// Subagents at work. Above zero the light carries a small dot at its upper right, whatever the state.
+    let subagents: Int
 
     var body: some View {
         Group {
@@ -211,6 +213,9 @@ struct Beacon: View {
             }
         }
         .frame(width: 12, height: 12)
+        .overlay(alignment: .topTrailing) {
+            if subagents > 0 { Circle().fill(Theme.chalk).frame(width: 3, height: 3).offset(x: 1, y: -1) }
+        }
         .accessibilityHidden(true)
     }
 }
@@ -321,7 +326,7 @@ struct IslandHeader: View {
         let count = Text(needing > 0 ? "\(needing)" : "").font(Theme.text(12.5, bold: true)).foregroundStyle(Theme.amber)
         HStack(spacing: 0) {
             if let peek, notch {
-                let lead = HStack(spacing: 7) { Beacon(state: peek.state); title(peek) }
+                let lead = HStack(spacing: 7) { Beacon(state: peek.state, subagents: peek.subagents); title(peek) }
                 let trail = HStack(spacing: 8) { verdict(peek); if needing > 0 { count } }
                 // Each wing also holds an unseen copy of the other's content, so both are as wide as the wider
                 // one and the gap stays over the notch. One layout pass, nothing measured.
@@ -330,7 +335,8 @@ struct IslandHeader: View {
                 ZStack(alignment: .leading) { lead.hidden(); trail }.padding(.leading, 8).padding(.trailing, 10)
             } else {
                 // Sessions are sorted most urgent first.
-                Beacon(state: peek?.state ?? model.sessions.first?.state ?? .idle)
+                let lit = peek ?? model.sessions.first
+                Beacon(state: lit?.state ?? .idle, subagents: lit?.subagents ?? 0)
                     .frame(width: wing)
                 if let peek {
                     HStack(spacing: 6) { title(peek); verdict(peek) }
@@ -421,16 +427,21 @@ struct SessionRow: View {
     /// The state in words. A running session names the tool it is using, a finished one the agent's last words.
     /// Under the pointer the line says what a click does.
     private var status: String {
+        let count = "\(session.subagents) subagent\(session.subagents == 1 ? "" : "s")"
         var first = session.state.label
+        var parts = session.subagents > 0 ? [count] : []
         if hovered.wrappedValue, canJump {
             first += " — click to jump"
+        } else if session.state == .running, session.base == .done {
+            // The main turn ended and its subagents work on. A late tool call's activity is not shown here.
+            first = "Waiting for \(count)"
+            parts = []
         } else if session.state == .running, let activity = session.activity {
             first = activity
         } else if session.state == .done, let reply = session.lastReply.flatMap(firstLine) {
             first += " — \(reply)"
         }
-        var parts = [first]
-        if session.subagents > 0 { parts.append("\(session.subagents) subagent\(session.subagents == 1 ? "" : "s")") }
+        parts.insert(first, at: 0)
         if !canJump { parts.append("terminal unknown") }
         return parts.joined(separator: ", ")
     }
@@ -459,7 +470,7 @@ struct SessionRow: View {
             HStack(alignment: .top, spacing: 6) {
                 Button { model.jump(to: session) } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        Beacon(state: session.state).padding(.top, 3)
+                        Beacon(state: session.state, subagents: session.subagents).padding(.top, 3)
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(session.displayTitle)
