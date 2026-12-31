@@ -4,7 +4,7 @@ import Foundation
 public struct AppVersion: Comparable, Sendable, CustomStringConvertible {
     /// The version of this build. This is the only place the number is written: `Skerry --version` prints it,
     /// and a release repeats it in two places, the git tag and the formula's `url` (docs/release.md).
-    public static let current = AppVersion(parts: [0, 2, 0])
+    public static let current = AppVersion(parts: [0, 3, 0])
 
     /// Always three numbers; a missing part is zero, so "1.0" equals "1.0.0".
     private let parts: [Int]
