@@ -1,18 +1,22 @@
 # Skerry
 
-A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request without switching windows; click a session to bring its terminal to the front.
+A native macOS app that sits in the notch and shows what your local AI coding agent sessions are doing. Approve or deny a permission request and answer a question the agent asks without switching windows; click a session to bring its terminal to the front.
 
 A session asks to run a command. The card shows the whole request, including the fields beside the command:
 
-<img src="docs/screenshots/4-open-approve-command.png" width="560" alt="Open island with an approval card for a command: Allow, Deny, Answer in terminal">
+<img src="docs/screenshots/4-open-approve-command.png" width="560" alt="Open island with an approval card for a command: Deny, Allow, Answer in terminal">
 
-A file change shows the path, the text taken out, and the text put in:
+A file change shows the path and a line diff of the text taken out against the text put in:
 
-<img src="docs/screenshots/5-open-approve-edit.png" width="560" alt="Open island with an approval card for a file edit, asked by a subagent">
+<img src="docs/screenshots/5-open-approve-edit.png" width="560" alt="Open island with an approval card for a file edit, asked by a subagent: two lines put in, shown on green between unchanged lines">
 
-The open island lists every session with its last prompt or reply:
+A question from Claude Code is answered with a click on one of its options:
 
-<img src="docs/screenshots/3-open.png" width="560" alt="Open island listing two running sessions and one finished session">
+<img src="docs/screenshots/6-open-ask.png" width="560" alt="Open island with a question card: Claude asks which branch to target, with three options and Answer in terminal">
+
+The open island lists every session with its agent, its terminal, how long it has been in its present state, your last prompt, and what it is doing:
+
+<img src="docs/screenshots/3-open.png" width="560" alt="Open island listing two running sessions and one finished session, each with tags for the agent and the terminal">
 
 Closed, it stays in the notch and says when a session finishes:
 
@@ -20,7 +24,7 @@ Closed, it stays in the notch and says when a session finishes:
 
 The pictures are drawn by snapshot mode from sample sessions (see [Build and run from source](#build-and-run-from-source)). The tan fill stands in for the menu bar and the wallpaper.
 
-Status: milestones 1 to 5. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; the formula has been installed and run from a local tap, release 0.1.0 and the tap repository are published, and the release has been installed with Homebrew on one Mac ([docs/release.md](docs/release.md) says exactly what has run). See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
+Status: milestones 1 to 6. Milestones 1 to 4 cover Claude Code, Codex, Cursor, and OpenCode. Most of milestone 2 was built where no window can be shown, so it compiles and its logic is tested, but it has not been seen on a real screen. Codex support (milestone 3) was written from OpenAI's documentation and has not yet been run against a real Codex. Cursor and OpenCode support (milestone 4) was written from their vendors' documentation and has not yet been run against a real Cursor or OpenCode. Milestone 5 (distribution) is a Homebrew formula that builds Skerry from source, and a "Check for updates" button; the formula has been installed and run from a local tap, release 0.1.0 and the tap repository are published, and the release has been installed with Homebrew on one Mac ([docs/release.md](docs/release.md) says exactly what has run). Milestone 6 (tags, the tool a session is using, the line diff, and the question card) was drawn with snapshot mode and has not yet been seen on a real screen or run against a real agent. See [docs/spec.md](docs/spec.md) for the design, the hard rules, and what is still unverified.
 
 ## What it promises
 
@@ -66,7 +70,7 @@ To check the look without launching the app, draw the island with sample session
 swift run Skerry --snapshot /tmp/skerry-snapshots
 ```
 
-The pictures at the top of this file are four of those files, copied into `docs/screenshots/`. Draw and copy them again when the look changes.
+The pictures at the top of this file are five of those files, copied into `docs/screenshots/`. Draw and copy them again when the look changes.
 
 Run `swift build` before `swift run Skerry`: the app copies the `skerry-hook` binary that sits next to it into its plugin. Homebrew installs the two side by side in its `bin` folder.
 
@@ -78,6 +82,14 @@ On first launch a window lists what installing does. There is one Install button
 - **Install Codex plugin**, then start a new Codex session, run `/hooks` in it, and trust the Skerry hooks. Codex does not run a plugin's hooks until you have done this, and Skerry cannot do it for you.
 - **Install OpenCode plugin** writes `~/.config/opencode/plugins/skerry.js`. OpenCode loads plugins from that folder by itself.
 - **Copy Cursor hooks** puts four hook entries on the clipboard. Save them as `~/.cursor/hooks.json`, or add them to the `hooks` object of the file you already have. Then click "Check again": Doctor reads the file and says whether the entries are there.
+
+## Rows, cards, and questions
+
+- A row shows the session's light and title, a tag for the agent, a tag for the terminal app, and how long the session has been in its present state. Under that: your last prompt, and a state line. For a running session the state line names the tool in use ("Editing redirect.ts"); for a finished one it shows the agent's last words. With the pointer on a row it says "click to jump".
+- The tool in use comes from a `PreToolUse` hook, for Claude Code and Codex. It runs one short program per tool call, in the background: the agent does not wait for it. A plugin installed by an earlier version does not have this hook, and Skerry's Install button is off while a plugin is installed. To get the hook, run `claude plugin uninstall skerry@skerry` and click **Install Claude Code plugin** again; for Codex run `codex plugin remove skerry@skerry`, click **Install Codex plugin**, and trust the hooks again with `/hooks`.
+- A file change shows as a line diff, computed from the two texts the agent sent. Skerry does not read your files, so the diff has no line numbers.
+- When Claude Code asks a question (`AskUserQuestion`), the card shows the options and a click answers. This works for one question with one choice. Several questions, several choices, and an answer of your own go to the terminal with **Answer in terminal**. Claude Code's documentation gives the shape of the answer but does not say that the question reaches Skerry's hook, so this card has not been confirmed against a real session; if it never shows, the question is asked in the terminal as before.
+- Not included: a usage line for the 5-hour and 7-day limits. Claude Code gives those numbers only to a status line command in your own settings, and Skerry does not write into files you own.
 
 ## Codex
 
@@ -117,7 +129,7 @@ In the menu bar item, under "Settings and Doctor…":
 | Stay closed while you are looking at the session's terminal | on | No card and no note for the tab you already have in front. Works in Ghostty, iTerm2, and Terminal.app, with or without tmux. macOS asks once for permission to control the terminal. |
 | Hide over full-screen apps | on | The island is not shown in a full-screen app's Space. |
 | Remove finished sessions from the list after 30 minutes | on | The row goes; the session is untouched and returns at its next event. Failed rows stay until you remove them with "×". |
-| Allow and deny from the keyboard | off | Control-Option-Command-Return allows and Control-Option-Command-Escape denies the card that shows these keys, and only while that card is open on screen. |
+| Allow and deny from the keyboard | off | Control-Option-Command-Return allows and Control-Option-Command-Escape denies the card that shows these keys on its buttons. On a question card, Control-Option-Command-1 to 4 choose an option. They work only while that card is open on screen. |
 
 A click on a row brings its terminal to the front: the exact tab in Ghostty, iTerm2, and Terminal.app, the exact pane in tmux, and the app only for VS Code and its forks, for Cursor sessions, and for OpenCode sessions.
 
@@ -137,7 +149,7 @@ Update the way you installed: `brew upgrade skerry`, or `git pull` and a new bui
 |---|---|
 | `Sources/SkerryCore` | Envelope types, the list of agents (`Agent.swift`), one payload decoder per agent with its plugin or hook lines (`Claude.swift`, `Codex.swift`, `Cursor.swift`, `OpenCode.swift`), the shared session state reducer, bridge socket, the version and the update check's logic (`Update.swift`). No AppKit. |
 | `Sources/skerry-hook` | The executable the agents' hooks run (`skerry-hook claude`, `codex`, `cursor`, `opencode`; for OpenCode it is started by Skerry's plugin). Forwards one event; waits for a decision only on permission requests. |
-| `Sources/Skerry` | The app: notch panel, session list, approval card, terminal jump, keyboard shortcuts, settings and Doctor window. |
+| `Sources/Skerry` | The app: notch panel, session list, approval card, question card, terminal jump, keyboard shortcuts, settings and Doctor window. |
 | `Tests/SkerryCoreTests` | Swift Testing suite for the core. |
 | `Formula/skerry.rb` | The Homebrew formula, to be copied into the tap repository. Its `url` and `sha256` are changed at each release. |
 | `docs/release.md` | How to make a release. |

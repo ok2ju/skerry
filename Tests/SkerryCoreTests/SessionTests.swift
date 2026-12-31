@@ -125,7 +125,7 @@ func event(_ name: String, _ extra: String = "") -> String {
 
 @Suite struct ClaudePayloadTests {
     @Test func unknownEventsAndMissingSessionAreIgnored() {
-        #expect(ClaudePayload.decode(payload(event("PreToolUse")), requestID: UUID()) == nil)
+        #expect(ClaudePayload.decode(payload(event("PostToolUse")), requestID: UUID()) == nil)
         #expect(ClaudePayload.decode(payload(#"{"hook_event_name":"Stop"}"#), requestID: UUID()) == nil)
         #expect(ClaudePayload.decode(payload("[1,2]"), requestID: UUID()) == nil)
     }

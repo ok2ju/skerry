@@ -10,6 +10,9 @@ public enum ClaudePayload {
         switch name {
         case "SessionStart": event = .sessionStart
         case "UserPromptSubmit": event = .promptSubmitted(payload["prompt"]?.string.map(clipForDisplay))
+        case "PreToolUse":
+            event = .toolStarted(ToolActivity.label(tool: payload["tool_name"]?.string ?? "Tool",
+                                                    input: payload["tool_input"] ?? .null))
         case "PermissionRequest":
             event = .permissionRequested(id: requestID, toolRequest(payload))
         // Only input-needed notification types are registered (see ClaudePlugin), so any that arrives counts.
@@ -60,6 +63,13 @@ public enum ClaudePayload {
         case "WebSearch":
             request.title = "Search the web"
             detail = take("query")
+        case "AskUserQuestion":
+            // A question, not an approval: the card offers its options and no Allow (see ToolRequest.questions).
+            request.title = "Question"
+            request.questions = Question.list(from: input)
+            // The answer goes back in one socket write (BridgeServer.reply), and macOS takes 8 KB in one.
+            // A larger input is shown and answered in the terminal.
+            request.input = input.prettyPrinted.utf8.count <= maxAnswerableInputBytes ? input : nil
         default:
             break
         }
@@ -73,25 +83,35 @@ public enum ClaudePayload {
     }
 }
 
+/// The largest question input the island sends back with an answer.
+let maxAnswerableInputBytes = 4096
+
 public enum ClaudeOutput {
     /// What the hook prints for a PermissionRequest. Nil means print nothing, which leaves Claude Code's own prompt in charge.
     public static func permission(_ decision: Decision) -> Data? {
-        let body: [String: Any]
+        var body: [String: JSONValue]
         switch decision.decision {
         case .passthrough: return nil
-        case .allow: body = ["behavior": "allow"]
-        case .deny: body = ["behavior": "deny", "message": decision.message ?? "Denied from Skerry"]
+        case .allow:
+            body = ["behavior": .string("allow")]
+            // "Replaces the entire input object": the app sends the whole input back with the answer added.
+            if let input = decision.updatedInput { body["updatedInput"] = input }
+        case .deny: body = ["behavior": .string("deny"), "message": .string(decision.message ?? "Denied from Skerry")]
         }
-        let output: [String: Any] = ["hookSpecificOutput": ["hookEventName": "PermissionRequest", "decision": body]]
-        return try? JSONSerialization.data(withJSONObject: output, options: [.sortedKeys])
+        let output = JSONValue.object(["hookSpecificOutput": .object(["hookEventName": .string("PermissionRequest"),
+                                                                      "decision": .object(body)])])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try? encoder.encode(output)
     }
 }
 
 /// The Claude Code plugin Skerry ships: a local directory marketplace holding one plugin.
 /// Hooks live here, never in the user's settings.json.
 public enum ClaudePlugin {
-    /// Fire-and-forget events. PreToolUse and PostToolUse are left out on purpose: one process per tool call is too much for a display detail.
-    public static let asyncEvents = ["SessionStart", "UserPromptSubmit", "Notification", "Stop", "StopFailure",
+    /// Fire-and-forget events. PreToolUse costs one process per tool call; it is here because the row's state line
+    /// names the tool a session is using (spec 4.13). PostToolUse is left out: the next event replaces the line.
+    public static let asyncEvents = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Notification", "Stop", "StopFailure",
                                      "Interrupt", "SubagentStart", "SubagentStop", "SessionEnd"]
     /// Long, so the card can wait for the user. A cancelled hook closes its socket and the card goes away.
     public static let permissionTimeoutSeconds = 86_400

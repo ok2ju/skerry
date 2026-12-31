@@ -1,6 +1,6 @@
 # Skerry: specification
 
-Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Milestone 4 (Cursor and OpenCode) is implemented and compiles; it was written from the two vendors' documentation alone and has never received an event from a real Cursor or OpenCode session (4.10, 4.11). Milestone 5 (distribution) is delivered as a Homebrew formula that builds Skerry from source on the user's Mac, an on-request update check, and a release guide (4.12). Skerry is installed with Homebrew or built from source, and in no other way. The formula was written from Homebrew's documentation and source. On the owner's Mac it built and installed both programs with `brew install --HEAD` from a local tap, and Skerry started by `brew services` was checked on a real screen with Claude Code (2026-12-30). Release 0.1.0 is tagged and published on GitHub and the formula names its archive (2026-12-30). The tap repository `ok2ju/homebrew-tap` is public and holds the formula. On the owner's Mac `brew install ok2ju/tap/skerry` built release 0.1.0 from its archive, and Skerry runs from that build (2026-12-30). Section 9 lists what is still unverified.
+Status: milestone 1 runs against real Claude Code sessions (confirmed 2026-12-30: island, approval card, Allow, Deny, Answer in terminal, session removal on exit). Milestone 2 is implemented and compiles. Open on hover and the open and close animation were confirmed on screen (2026-12-30). Nothing else in milestone 2 has been seen on a real screen: the tab jumps, the finished note, staying closed for a watched session, hiding over full-screen apps, dismissal, auto-archive, and the keyboard shortcuts were built in a sandbox that cannot show a window or run an agent. Milestone 3 (Codex) is implemented and compiles; it was written from OpenAI's documentation alone and has never received an event from a real Codex session (4.9). Milestone 4 (Cursor and OpenCode) is implemented and compiles; it was written from the two vendors' documentation alone and has never received an event from a real Cursor or OpenCode session (4.10, 4.11). Milestone 5 (distribution) is delivered as a Homebrew formula that builds Skerry from source on the user's Mac, an on-request update check, and a release guide (4.12). Skerry is installed with Homebrew or built from source, and in no other way. The formula was written from Homebrew's documentation and source. On the owner's Mac it built and installed both programs with `brew install --HEAD` from a local tap, and Skerry started by `brew services` was checked on a real screen with Claude Code (2026-12-30). Release 0.1.0 is tagged and published on GitHub and the formula names its archive (2026-12-30). The tap repository `ok2ju/homebrew-tap` is public and holds the formula. On the owner's Mac `brew install ok2ju/tap/skerry` built release 0.1.0 from its archive, and Skerry runs from that build (2026-12-30). Milestone 6 (row tags, the tool a session is using, a line diff, and a question card; 4.13) is implemented and compiles. It was drawn with snapshot mode; it has not been seen on a real screen and has received no event from a real agent. Section 9 lists what is still unverified.
 
 ## 1. Goal
 
@@ -28,8 +28,9 @@ These come from the failure reports against the upstream project. A change that 
 | M3 | Done (4.9): Codex sessions in the island (idle, running, needs approval, finished), subagent count, jump-back, approval card with Allow, Deny, and Answer in terminal; a Codex plugin installed and removed with the `codex` command-line tool; Doctor and the settings window per agent. Limits set by Codex's events: no "failed" and no "needs input" state, no session title. Not tested against a real Codex. |
 | M4 | Done, not tested against the real products. Cursor (4.10): sessions in the island (idle, running, finished, failed) and the jump to the app; the hook lines are shown for the user to add to `~/.cursor/hooks.json`, and Doctor reads that file. No approval card, no "needs approval", no "needs input", no subagent count, no title: Cursor documents no event for its own permission prompt. OpenCode (4.11): sessions in the island (running, needs approval, finished, failed), the approval card with Allow, Deny, and Answer in terminal, and the jump to the app; one plugin file written and deleted by Skerry. No "needs input", no subagent count, no title, no tab jump. Deferred: the Grok Build Terminal UI (`grok`), which has its own hook folder and events (4.10 says what is known); exact window jump for Cursor (4.7). |
 | M5 | Done as far as it can be without a tap repository and a published release (4.12): a Homebrew formula that builds Skerry from source on the user's Mac, kept in this repository; a `brew services` entry that starts Skerry at login; an on-request "Check for updates" that compares against the latest GitHub release and installs nothing; the release guide (`docs/release.md`). Skerry is installed in two ways only: with Homebrew, or built from source. Nothing prebuilt is published, so no Apple Developer identity, signing, or notarization is involved. Run: `ruby -c` on the formula, and `brew install --HEAD` from a local tap on the owner's Mac. Checked by the owner on a real screen: Skerry started by `brew services`, with Claude Code. Release 0.1.0 is tagged and published. The tap repository is public, and release 0.1.0 was installed from it on the owner's Mac. "Check for updates" answered "up to date" against it. Not confirmed: the "available" answer of the update check, `brew upgrade`, and the way out (`brew uninstall` after "Remove everything"). Not built: an app bundle, an app icon, continuous integration, automatic update checks, in-app download or install. |
+| M6 | Done, not tested on a real screen or against the real products (4.13). Rows: a tag for the agent and a tag for the terminal app, the age of the session's present state, the last prompt, and a state line that names the tool a running session is using; a row lightens under the pointer and says "click to jump". Approval cards: a line diff for file changes with its counts; Deny and Allow as two equal buttons that carry the key combinations. Question card: a question Claude Code asks with `AskUserQuestion` is answered by a click on one of its options. New hook: `PreToolUse`, in the background, for Claude Code and Codex. Left out on purpose: a usage line (5-hour and 7-day limits), Command-key shortcuts, a Gemini agent, a mascot (4.13 says why). |
 
-Out of scope: iOS and Watch apps, status line takeover, replying to the agent from the island, usage dashboards, remote (SSH) agents, agents and terminals outside the lists above, automatic approval rules.
+Out of scope: iOS and Watch apps, status line takeover, replying to the agent from the island beyond choosing an option of a question it asked (4.13), usage dashboards, remote (SSH) agents, agents and terminals outside the lists above, automatic approval rules.
 
 Each agent's hook interface was read from its vendor's documentation at the start of its milestone: Codex in M3 (4.9), Cursor and OpenCode in M4 (4.10, 4.11). Those sections record what the documentation says and which page says it (section 8).
 
@@ -78,13 +79,16 @@ Skerry writes no other file. It reads one file it does not own, `~/.cursor/hooks
 |---|---|---|
 | `SessionStart` | async | Create or resume the session. |
 | `UserPromptSubmit` | async | State `running`; carries `session_title`. |
-| `PermissionRequest` | blocking, `timeout` 86400 | Approval card. |
+| `PreToolUse` | async | The tool a running session is using, for the row's state line (4.13). |
+| `PermissionRequest` | blocking, `timeout` 86400 | Approval card; question card for `AskUserQuestion` (4.13). |
 | `Notification` | async, matcher `elicitation_dialog\|agent_needs_input` | Agent needs input. Filtering by matcher means the app does not depend on the payload's field names. `idle_prompt` is left out: it would turn every finished turn into "needs you". |
 | `Stop`, `StopFailure`, `Interrupt` | async | Turn ended. |
 | `SubagentStart`, `SubagentStop` | async | Subagent count on the parent session. |
 | `SessionEnd` | async | Remove the session. |
 
-`PreToolUse` and `PostToolUse` are deliberately not registered: they would start a process on every tool call for a display detail.
+`PreToolUse` starts one hook process for every tool call. It was left out for that reason until milestone 6 and is registered since, by the owner's decision (2026-12-30): the row's state line needs it. It is `async`, so Claude Code does not wait for it. `PostToolUse` is not registered: the next `PreToolUse` or the end of the turn replaces the line.
+
+A plugin that was installed before milestone 6 keeps the hook list it was installed with until Claude Code reads the plugin again. How Claude Code picks up a changed `hooks.json` of an installed plugin was not checked (section 9); uninstalling and installing the plugin again is the sure way.
 
 Install and removal run the documented CLI and nothing else:
 
@@ -104,9 +108,10 @@ Newline-delimited JSON over the Unix socket, UTF-8. One connection per hook invo
 Hook to app, exactly one line:
 
 ```json
-{"v":1,"agent":"claude","pid":4242,"terminal":{"bundleID":"com.mitchellh.ghostty","termProgram":"ghostty","tty":"/dev/ttys003","tmuxPane":"%3","itermSession":"w0t1p0:…"},"payload":{ …raw hook stdin, unchanged… }}
+{"v":2,"agent":"claude","pid":4242,"terminal":{"bundleID":"com.mitchellh.ghostty","termProgram":"ghostty","tty":"/dev/ttys003","tmuxPane":"%3","itermSession":"w0t1p0:…"},"payload":{ …raw hook stdin, unchanged… }}
 ```
 
+- `v` is 2 since milestone 6. A hook that sends 1 is an older copy that does not pass `updatedInput` on, so the app offers no answer to a question that arrives through it (4.13).
 - `agent` is `claude`, `codex`, `cursor`, or `opencode`: the first argument of `skerry-hook`. With any other name the hook forwards nothing and exits 0.
 - `pid` is the agent process: the nearest ancestor of the hook (at most six levels up) that looks like the agent. For `claude`: the executable path contains `claude` or ends in `/node`. For `codex`: the executable's file name starts with `codex`. For `opencode`: the file name starts with `opencode`; this is OpenCode's server, which runs the plugin. For `cursor`: never, because the documentation names no process and a helper process of a desktop app can end while its sessions go on. It is omitted when none matches. The app ends a session when this process exits, so a wrong guess would drop a live session, while an omitted `pid` only costs crash detection.
 - `terminal` fields are read from the hook's inherited environment (`__CFBundleIdentifier`, `TERM_PROGRAM`, `TMUX_PANE`, `ITERM_SESSION_ID`, and the socket path from `TMUX` as `tmuxSocket`) and from the agent process's controlling terminal. Every field is optional. For `cursor` and `opencode` only `bundleID` is sent: their hooks are started by a desktop app or by a server that every terminal shares, so a tty or tmux pane found there would belong to some other tab (4.10, 4.11).
@@ -116,6 +121,7 @@ App to hook, only for a payload that asks for a decision (`hook_event_name` `Per
 
 ```json
 {"decision":"allow"}
+{"decision":"allow","updatedInput":{ …the tool input, with the answer added… }}
 {"decision":"deny","message":"Denied from Skerry"}
 {"decision":"passthrough"}
 ```
@@ -123,6 +129,7 @@ App to hook, only for a payload that asks for a decision (`hook_event_name` `Per
 The hook maps this to the agent's documented output. Claude Code and Codex document the same shape for `PermissionRequest`:
 
 - allow: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`
+- allow with `updatedInput`: the same line with `"updatedInput":{…}` inside `decision`. Sent only as the answer to a Claude Code question (4.13), never for Codex.
 - deny: `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"…"}}}`
 - passthrough, closed connection, malformed reply, or any error: empty stdout, exit 0.
 
@@ -154,9 +161,9 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 | State | Entered on | Attention level |
 |---|---|---|
 | `idle` | `SessionStart`, `Interrupt` | none |
-| `running` | `UserPromptSubmit` | none |
-| `needsApproval` | `PermissionRequest` while at least one request is pending | needs you: island expands and stays open |
-| `needsInput` | `Notification` of an input-needed type | needs you |
+| `running` | `UserPromptSubmit`; `PreToolUse` when the session is idle or needs input | none |
+| `needsApproval` | `PermissionRequest` while at least one request that is not a question is pending | needs you: island expands and stays open |
+| `needsInput` | `Notification` of an input-needed type; `PermissionRequest` for a question, while only questions are pending (4.13) | needs you |
 | `done` | `Stop` | quiet badge, no expansion |
 | `failed` | `StopFailure` | quiet badge |
 
@@ -168,6 +175,9 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Rows are ordered by attention level, then by creation time, so a row moves only when its level changes.
 - Title: `session_title` when present, else the last component of `cwd`. `cwd` is the secondary line.
 - Several pending permission requests per session are allowed (parallel tool calls); each is its own card and its own connection.
+- `PreToolUse` sets the session's activity, the words for the tool it is using (4.13). A tool call proves that the agent works, so it moves a session that needed input to `running`, and an idle session for which no prompt was ever seen (one first seen in the middle of a turn). It never moves a finished or failed session, nor an idle one that had a prompt (an interrupted turn): background hooks are not ordered, and a late `PreToolUse` must not bring an ended turn back. The activity is cleared when a prompt is submitted and when the turn ends, fails, or is interrupted. A subagent's `PreToolUse` changes nothing.
+- When a question is answered in the island and a `Notification` had put the session in `needsInput`, the session goes back to `running`: the question was what it waited for. A question that is handed back ("Answer in terminal") or withdrawn is still open in the terminal, so the session stays in `needsInput` until its next `PreToolUse`, prompt, or end of turn.
+- The time of the last `UserPromptSubmit` is kept for the row's age (4.7).
 
 ### 4.7 User interface
 
@@ -176,9 +186,9 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - The panel is sized to its measured content. Heights are never estimated.
 - No sessions: nothing is drawn and the panel ignores the mouse.
 - Collapsed: black shape matching the notch, with the light of the most urgent session on the left and the count of sessions that need the user on the right.
-- Expanded (by click, by hover, or automatically when a session needs the user): session list sorted needs-you first, then running, then finished, then idle. Each row: title, folder, state, subagent count. Click a row to jump back. It collapses on a click anywhere else and when the last request is resolved.
-- Approval card: tool name; the full command, or the file path, or the input as formatted JSON, scrollable. Buttons: Allow, Deny, Answer in terminal. The island cannot be collapsed while a session needs the user.
-- Jump-back, app level: ask the workspace to open the already-running app whose bundle identifier was captured for the session, which brings it to the front. If none was captured or it is not running, do nothing; the row says "terminal unknown".
+- Expanded (by click, by hover, or automatically when a session needs the user): session list sorted needs-you first, then running, then finished, then idle. What a row shows is listed under "Rows" below. Click a row to jump back. It collapses on a click anywhere else and when the last request is resolved.
+- Approval card: tool name; the full command, or the file path, or the input as formatted JSON, scrollable. Buttons: Deny, Allow, Answer in terminal. A question the agent asks gets a question card instead (4.13). The island cannot be collapsed while a session needs the user.
+- Jump-back, app level: ask the workspace to open the already-running app whose bundle identifier was captured for the session, which brings it to the front. If none was captured or it is not running, do nothing. A row without a captured app has no terminal tag, says "terminal unknown" on its state line, and says so in its tooltip.
 - Jump-back inside tmux: before activating the app, run `tmux -S <socket> select-window -t <pane> ; select-pane -t <pane> ; switch-client -t <pane>`. Per tmux(1), `switch-client -t` with a pane target changes session, window and pane; the two selects still apply when no client is attached. The client is the one with the highest `#{client_activity}` from `tmux list-clients`, named with `-c`. The pane id must match `%<digits>` and the command runs without a shell.
 - Jump-back to a tab: `osascript` asks the terminal to show the tab whose tty is the session's. The tty is the agent process's controlling terminal, or inside tmux the chosen client's tty. It must match `/dev/<letters and digits>` and is passed as a script argument, never placed in the script text. Each script is a constant. It has a 3 s timeout and runs off the main thread. It runs only when the terminal app is already running, because addressing an app that is not running would launch it. No script contains a command that creates a window or a tab. macOS asks once per terminal for permission to control it. A failed step is written to the Doctor log, and the app-level jump has already happened by then.
 
@@ -202,21 +212,28 @@ A session is keyed by `(agent, session_id)`. `SessionStore` is the single owner;
 - Keyboard shortcuts: Control-Option-Command-Return allows and Control-Option-Command-Escape denies. Off by default. Setting: "Allow and deny from the keyboard".
   - The panel never takes keyboard focus. The two combinations are registered with `RegisterEventHotKey` (Carbon), which delivers a system-wide key combination to the app whatever app has focus. Watching key events with `NSEvent.addGlobalMonitorForEvents` was rejected: Apple documents that it needs the Accessibility permission and cannot stop the key from also reaching the focused app.
   - The combinations are registered only while a shortcut can act, so they stay available to other apps the rest of the time.
-  - A shortcut answers one request, the target: the top card when the island opens. The target stays the target until it is resolved, so a request that arrives later never takes its place. The target card shows the two combinations under its buttons; no other card does.
+  - A shortcut answers one request, the target: the top card when the island opens. The target stays the target until it is resolved, so a request that arrives later never takes its place. The target card shows the combinations inside its Deny and Allow buttons; no other card does.
+  - On a question card that can be answered (4.13), Control-Option-Command-1 to Control-Option-Command-4 choose its first four options, under the same conditions and the same setting; each option shows its combination while the card is the target. The allow and deny combinations do nothing on a question card, and the number combinations do nothing on an approval card. All six are registered and released together.
   - A shortcut does nothing unless all of these hold: the setting is on, the island is open, the panel is on the active Space and visible on screen (`isOnActiveSpace` and its occlusion state), and the target has been the target for at least 1 s. The last rule covers a card that disappears (answered in the terminal, withdrawn) at the moment the user presses the keys: the next card cannot be allowed by that press.
   - Return and Escape are far apart on the keyboard and do not depend on the keyboard layout. The combinations are fixed.
   - If registration fails, the reason goes to the Doctor log, no card shows the combinations, and the buttons still work.
 - Open on hover: the pointer resting on the island for 0.06 s opens it; leaving for 0.3 s closes it unless a session needs the user. A click on the island's header closes it and hover stays disarmed until the pointer leaves. Setting: "Open when the pointer rests on the island" (default on). Click always works.
 - Finished note: when a turn ends or fails and the island is collapsed, a note shows for 3 s: the header's light becomes that session's light (green disc or red cross), and its title and "finished" or "failed" follow. The island shows one light at a time, never the most urgent session's light and the note's together. The note is one row and adds no line. Beside a notch it goes around the notch, because the notch covers the middle of the row: light and title on the left, "finished" or "failed" on the right, both next to the notch. The two sides are equally wide, so the gap stays over the notch; the island widens sideways and covers part of the menu bar for those 3 s. A title wider than 160 pt is cut short. When a session needs the user, the count follows the word on the right. Without a notch the words sit next to the light and the pill widens to hold them. One delayed dismissal, no repeating timer. Setting: "Show a short note when a session finishes" (default on).
-- Rows show the last prompt while a session runs and the agent's last message once it stops (first line only), else the folder. Finished and failed rows show the clock time, not a relative time, so nothing has to tick.
-- Approval cards name the action in the user's words ("Run command", "Edit file", "Write file", "Read file", "Fetch page", "Search the web"; other tools by name), show the agent's own one-line reason when given, and for file changes list the text taken out and put in (first 4000 characters of each, first 80 lines shown; a cut at either limit is marked on the card, so a card never looks complete when it is not).
+- Rows. A row has up to three lines:
+  - First line: the light, the title, and on the right the agent's tag, the terminal's tag, and the age (4.13 defines the three).
+  - Second line: "You: " and the first line of the last prompt; the folder when no prompt is known.
+  - Third line, the state line, in the state's colour: for a running session the tool it is using (4.13), or "Running" when none is known; "Needs approval"; "Needs an answer"; "Finished" followed by the first line of the agent's last message; "Failed"; then the subagent count, and "terminal unknown" when no app was captured. While the pointer is on a row whose app is known, the state line reads "<state> — click to jump" and the row's background lightens.
+  - An idle row has the first line only.
+  - The age is a relative time. The open list is drawn again once a minute so that it stays true; the list does not exist while the island is collapsed, so nothing ticks then (hard rule 7).
+- Approval cards are headed "Permission request" (followed by the subagent that asked, if one did), name the action in the user's words ("Run command", "Edit file", "Write file", "Read file", "Fetch page", "Search the web"; other tools by name) with the file's name beside it for a file change, and show the agent's own one-line reason when given. The full path stays in the well, so nothing is lost when the name is cut short.
+- For file changes the well shows a line diff of the text taken out against the text put in (first 4000 characters of each): lines only in the first are marked "−" on a red tint, lines only in the second "+" on a green tint, and lines both have are plain. The diff is computed from the two texts the agent sent, with the standard library's collection difference; Skerry does not read the file, so there are no line numbers. Lines end at any kind of line break and are compared byte for byte, so a change of spelling that leaves a character looking the same still shows. At most 80 lines of each kind (taken out, put in, shared) are shown, so many lines taken out can never push the lines put in off the card. Under the well the card counts the lines put in and taken out ("+3 −1"). A cut at either limit is marked on the card, so a card never looks complete when it is not: lines left out are marked "… more lines, not shown"; a text cut at 4000 characters ends in "…", and in place of the counts the card says that the text was cut and that the end of the diff is not reliable (the diff of two cut texts shows lines near its end as changed that are not). A `Write` of an empty text has no lines; its card says "The file will be empty."
 - A card leaves no input field out. Fields that have no place of their own on the card (for example a `Bash` request's `run_in_background` or `dangerouslyDisableSandbox`, or a `WebFetch` request's `prompt`) are listed under the main text as formatted JSON, first 4000 characters, null values left out. Allow therefore never approves a field the card did not show. This holds for every agent's decoder.
 - Motion: the island is one black container (spring, response 0.3, damping 0.82). The header is always in it; opening inserts the session list below, and the container's background and outline animate from the old bounds to the new ones while the list fades in. Nothing is swapped, so the desktop never shows through. Once open, the header's light and count fade out, because each row carries its own light. Nothing animates on its own. With Reduce Motion on, the change is a 0.12 s ease. The panel grows at once to the final size, plus 8 pt of room for the spring's overshoot, and shrinks 0.4 s after a close.
 - Sizes come from one layout pass. No view measures itself and feeds the result back into state: that caused the island to grow in visible steps. Content taller than its limit (560 pt for the list, 170 pt for a card's text) scrolls; the choice between plain and scrolling content is made by the layout, not by a measurement.
 - Without a notch, the collapsed island shows only the light, centred, unless a session needs the user or the finished note is showing.
-- Snapshot mode: `Skerry --snapshot <folder>` draws the island with sample sessions into PNG files and exits. It needs no display. It shows the still states only (collapsed, finished note, open, approval cards, with and without a notch); motion and scrolling content cannot be drawn this way, so each drawing holds one approval card: two make the list taller than its limit, and it would scroll. The README's pictures are four of these files, kept in `docs/screenshots/`.
+- Snapshot mode: `Skerry --snapshot <folder>` draws the island with sample sessions into PNG files and exits. It needs no display. It shows the still states only (collapsed, finished note, open, approval cards, a question card, with and without a notch); motion, the pointer on a row, and scrolling content cannot be drawn this way, so each drawing holds one card: two make the list taller than its limit, and it would scroll. The sample events carry times in the past, so the ages differ. The README's pictures are five of these files, kept in `docs/screenshots/`.
 - Row summaries skip blank lines and lines that start with `<` (injected markup), and show the first remaining line.
-- Sessions of every agent share one list. A row's tooltip starts with the agent's name ("Claude Code", "Codex", "Cursor", "OpenCode"); nothing else in the row depends on the agent.
+- Sessions of every agent share one list. A row carries the agent's tag ("Claude", "Codex", "Cursor", "OpenCode") and its tooltip starts with the agent's full name ("Claude Code", "Codex", "Cursor", "OpenCode"); nothing else in the row depends on the agent.
 
 ### 4.8 Visual design
 
@@ -236,9 +253,10 @@ Subject: a skerry is a small rock in the sea, often carrying a light. Skerry kee
 
 - **Each state has its own shape as well as its colour**, so state does not depend on colour vision: amber diamond (needs you), white ring (running), green disc (finished), red cross (failed), small grey dot (idle).
 - **Only what needs you is raised.** Quiet sessions are flat lines on the black. A session that needs the user sits on the deck surface. The exact text being approved sits in a well cut back to black.
-- **Type:** Avenir Next (Medium and Demi Bold, both shipped with macOS) for words; the system monospace for commands, paths and file text, because they are code. Sizes 11.5, 12, 12.5, 13.5.
+- **Type:** Avenir Next (Medium and Demi Bold, both shipped with macOS) for words; the system monospace for commands, paths and file text, because they are code. Sizes 11.5, 12, 12.5, 13.5; key combinations inside a button or an option are 10.5.
+- **Tags** are monochrome, like controls: fog text on a faint chalk tint, 5 pt corners. A tag says what a session is (which agent, which app), never its state, so it has no colour.
 - **Shape:** the island flares 7 pt at the shoulders where it meets the screen edge and is rounded at the bottom (9 pt collapsed, 24 pt open), so it reads as part of the notch.
-- **Buttons:** Allow is a filled chalk capsule with black text; Deny is an outlined capsule; "Answer in terminal" is plain text.
+- **Buttons:** Allow is a filled chalk capsule with black text; Deny is an outlined capsule; "Answer in terminal" is plain text. Deny and Allow share the card's width equally, Deny on the left and Allow on the right, where macOS puts the action a dialog is about. An option of a question is a row cut back to black, like the well: it is the exact text that will be sent.
 - **Words:** sentence case, plain verbs, no all-caps labels.
 - Menu bar item: Open settings, Doctor, Quit. No Dock icon.
 - First run: lists the files and commands from 4.1, 4.2, 4.9, 4.10, and 4.11 and asks before installing. There is one control per agent, under that agent's Doctor lines: "Install Claude Code plugin", "Install Codex plugin", "Install OpenCode plugin" (writes the one plugin file), and "Copy Cursor hooks" (puts the hook lines on the clipboard and writes nothing). Nothing is installed for an agent until its button is clicked. The window opens by itself at launch only while no agent has its integration in place.
@@ -272,13 +290,14 @@ codex plugin marketplace remove skerry
 |---|---|---|
 | `SessionStart` | async | Create or resume the session. Also fires after compaction (`source` is `compact`), which the reducer already handles. |
 | `UserPromptSubmit` | async | State `running`; carries `prompt`. |
+| `PreToolUse` | async | The tool a running session is using (4.13); carries `tool_name` and `tool_input`. |
 | `PermissionRequest` | blocking, `statusMessage` "Waiting for your answer in Skerry", no `timeout` (Codex's default of 600 s applies) | Approval card. |
 | `Stop` | async | Turn ended; carries `last_assistant_message`. |
 | `Interrupt` | async | Turn interrupted; state `idle`. Codex gives this hook 1 s. |
 | `SubagentStart`, `SubagentStop` | async | Subagent count on the parent session. |
 | `SessionEnd` | blocking | Remove the session. Codex always runs this hook synchronously and gives it 1 s; the hook needs at most 0.6 s (4.4). |
 
-`async` is Codex's documented background mode: Codex does not wait for the hook. `PreToolUse` and `PostToolUse` are not registered, for the same reason as in 4.2. `PreCompact`, `PostCompact`, `PreModelRequest`, and `PostModelRequest` are not registered: they change nothing the island shows.
+`async` is Codex's documented background mode: Codex does not wait for the hook. `PreToolUse` is registered since milestone 6 and `PostToolUse` is not, as in 4.2. Codex asks for a new review of the hooks when the plugin's hooks change, and it runs its own copy of the plugin (see "Updates" above), so a Codex plugin installed before milestone 6 sends no `PreToolUse` until it is removed, installed again, and trusted again. `PreCompact`, `PostCompact`, `PreModelRequest`, and `PostModelRequest` are not registered: they change nothing the island shows.
 
 **Payload mapping** (`CodexPayload`):
 
@@ -466,6 +485,53 @@ Rejected: a prebuilt `Skerry.app` in a Homebrew cask, signed with a Developer ID
 
 The update check ran once against a real release (2026-12-30): build 0.1.0 against release 0.1.0, and the line said that Skerry is up to date. The "available" answer needs a release newer than the build and has not been seen.
 
+### 4.13 Rows, activity, diff, and questions (milestone 6)
+
+The owner asked for these from four pictures of another notch app (2026-12-30): a monitor list, an approval card, a question card, and a row under the pointer. Skerry takes over what those pictures tell the user, not their look: 4.8 stands, colour still means state, and the lights keep their shapes. Where a picture conflicted with this document the owner decided, and the decisions are recorded here and under "Left out". Claude Code's side comes from its documentation, read 2026-12-30 (section 8). None of it was run against a real agent or seen on a real screen.
+
+**Tags.** A row carries two tags on its first line.
+
+- The agent: "Claude", "Codex", "Cursor", or "OpenCode" (`Agent.tag`).
+- The terminal app: the file name, without ".app", of the installed app that has the captured bundle identifier, as the workspace reports it ("Ghostty", "iTerm", "Terminal", "Cursor"). When the workspace knows no such app, the last part of the identifier with a capital first letter. Each identifier is looked up once and remembered. No tag when no identifier was captured; the state line then says "terminal unknown" (4.7). For Cursor and OpenCode sessions the identifier is the desktop app's or the server's (4.10, 4.11), so the tag names that app.
+
+**Age.** After the tags the row shows how long the session has been in its present state: since the last prompt while a turn runs or waits for the user (since the session was first seen, when no prompt was seen), since the turn ended for a finished or failed session, and since the session was first seen for an idle one. "now" under a minute, then whole minutes ("27m"), whole hours ("5h"), whole days ("2d"). It replaces the clock time that finished rows showed before.
+
+**Activity.** `PreToolUse` (4.2, 4.9) carries `tool_name` and `tool_input`. The state line of a running session shows the words below, cut at 80 characters, until the next tool call or the end of the turn. One table serves Claude Code and Codex.
+
+| Tool | Words |
+|---|---|
+| `Bash` | `description` when given, else "Running " and the first line of `command` |
+| `Edit`, `MultiEdit`, `NotebookEdit` | "Editing " and the file's name |
+| `Write` | "Writing " and the file's name |
+| `Read` | "Reading " and the file's name |
+| `Grep` | "Searching for " and `pattern` |
+| `Glob` | "Finding " and `pattern` |
+| `WebFetch` | "Fetching " and `url` |
+| `WebSearch` | "Searching the web for " and `query` |
+| `Task`, `Agent` | "Starting a subagent" |
+| `AskUserQuestion` | "Asking a question" |
+| `apply_patch` (Codex) | "Editing files" |
+| any other tool, or a missing field | the tool's name |
+
+The words are display text. They are never run, and nothing is decided from them.
+
+**Questions.** Claude Code's `AskUserQuestion` tool asks the user one to four questions, each with two to four options. Its input is `{"questions":[{"question":…,"header":…,"options":[{"label":…,"description":…}],"multiSelect":…}]}`.
+
+- A `PermissionRequest` whose `tool_name` is `AskUserQuestion` is a question, never an approval. Its card has no Allow and no Deny: a plain allow would let the tool run without an answer.
+- The card is headed "Claude asks" and shows the question and its options, each with its description. A click on an option answers with allow and `updatedInput`: the input as received, with `"answers":{"<question text>":"<option label>"}` added. The hooks page documents this answer for a `PreToolUse` hook ("To answer `AskUserQuestion`, return the original questions and add an `answers` object"; `answers`: "Maps question text to the selected option label."; "`AskUserQuestion` and `ExitPlanMode` need `updatedInput` paired with `"allow"`"). For `PermissionRequest` it documents `decision.updatedInput` in general ("replaces the entire input object"). That the two combine, answers inside a `PermissionRequest` decision, is this design's assumption (section 9, point 68).
+- A card can be answered only when the input holds exactly one question, that question is not `multiSelect`, it has at least one option, every part of it could be read (a `multiSelect` that is not a boolean counts as unreadable), the input is at most 4096 bytes as formatted JSON (the answer goes back in one socket write, and macOS takes 8 KB in one), and the hook that sent it speaks version 2 (4.3). Any other question card lists the questions and their options as text and offers "Answer in terminal" only. Typing an answer of one's own ("Other") is also done in the terminal: the island never takes keyboard focus (hard rule 4).
+- While only questions are pending the session is in `needsInput` ("Needs an answer"), and the island opens as for any session that needs the user (4.6).
+- "Answer in terminal" hands the request back and jumps, as on an approval card. The design assumes that Claude Code's own dialog stays on screen next to the card, as its permission prompt does (confirmed, section 9); if it does not, "Answer in terminal" is what brings it up.
+- Codex, Cursor, and OpenCode have no such tool in their documentation, so no question card exists for them.
+- Not confirmed: that `AskUserQuestion` reaches a `PermissionRequest` hook at all (section 9, point 8). The documentation says the event fires "when a tool call needs a permission decision" and that its matcher takes "tool name, same values as PreToolUse"; it does not name `AskUserQuestion`. If the event never arrives, nothing changes: the question is asked in the terminal, and the row shows "Needs an answer" when the `Notification` of 4.2 arrives. The documented alternative is a blocking `PreToolUse` hook with the matcher `^AskUserQuestion$` and `permissionDecision` `allow`; it was not chosen first because it would hold the agent while the card waits (hard rule 2), as Codex's permission hook does (4.9).
+
+**Left out, and why.**
+
+- A usage line (share of the 5-hour and 7-day limits). Claude Code documents these numbers (`rate_limits`) only in the input of a status line command, and a status line is set in the user's own settings; a plugin cannot provide one. Skerry would have to take over the user's status line (out of scope, section 3) or have the user wire it by hand. The owner chose to leave it out.
+- Command-Y, Command-N, and Command-1 to Command-3. Registered system-wide they would be taken from the front app (new window, tab switching) whenever a card is open. The combinations of 4.7 stay; the owner chose this.
+- A Gemini agent: a new agent is a milestone of its own (payload decoder, install route, documentation read).
+- A mascot, line numbers in the diff (Skerry does not read the user's files), and the pictures' colours.
+
 ## 5. Edge cases
 
 | Case | Behaviour |
@@ -524,12 +590,27 @@ The update check ran once against a real release (2026-12-30): build 0.1.0 again
 | `brew upgrade` or `brew uninstall` while Skerry runs as a service | Not confirmed (section 9). The guide says to run `brew services restart skerry` after an upgrade and `brew services stop skerry` before an uninstall. |
 | "Quit" in Skerry's menu while it runs as a service | Skerry stays quit until the next login or `brew services restart skerry`: the service has no `keep_alive`. |
 | Settings made under `swift run Skerry` | Whether the Homebrew build shares them is not confirmed: the two programs differ in the case of their name, `Skerry` and `skerry` (section 9). |
+| `PreToolUse` arrives after the turn's `Stop`, `StopFailure`, or `Interrupt` (background hooks are not ordered) | The session stays finished, failed, or idle. The activity is kept but not shown, and the next prompt clears it. |
+| `PreToolUse` for a session Skerry has not seen, or has seen no prompt of | The session is running, with that activity. |
+| `PreToolUse` from a subagent | Ignored: the row describes the main turn. |
+| Question with several questions, with `multiSelect`, or with a part that cannot be read | The card lists it as text and offers "Answer in terminal" only. |
+| Question arrives through a hook that speaks version 1 (an older copy the agent still runs) | Same: listed as text, "Answer in terminal" only, because that hook would turn the answer into a plain allow. |
+| Allow or deny combination pressed while the target is a question card; a number combination pressed on an approval card, or for an option that does not exist | Nothing happens. |
+| A question card that cannot be answered is the shortcut target | No combination acts until it is resolved in the terminal; the target does not move (4.7). |
+| Question whose input is larger than 4096 bytes | Listed as text, "Answer in terminal" only: the answer would not fit one socket write. |
+| Question answered in the island after its `Notification` had put the session in "needs input" | The session goes back to running. |
+| "Answer in terminal" on a question after its `Notification` | The card goes; the row still says "Needs an answer" until the session's next tool call, prompt, or end of turn. |
+| File change with more than 80 lines of one kind | The first 80 of each kind are shown, then "… more lines, not shown". Lines put in are never crowded out by lines taken out. |
+| `Write` with empty content | The card says "The file will be empty." |
+| The app with the captured bundle identifier is not installed where the workspace looks | The terminal tag is the last part of the identifier, capitalised. |
+| Edit whose two texts are equal, or a `Write` | Equal texts show as plain lines with the count "+0 −0"; a `Write` shows every line as put in. |
 
 ## 6. Security
 
 - The socket is reachable only by the same user. A process of that user can already act as the user, so events are not authenticated.
 - A decision travels only on the connection the requesting hook opened. Another process cannot answer someone else's request.
 - "Allow" is sent only on a click in the card, or on the allow shortcut once the user has turned shortcuts on (4.7 lists the conditions). There is no auto-approve.
+- An answer to a question is sent only on a click on that option, or on its number combination under the same conditions. The answer is the tool input as it arrived plus the chosen option's label; Skerry adds no other field and changes none. A question card never sends a plain allow.
 - Values sent to `tmux` and `osascript` (pane id, tty) are validated and passed as arguments. Script text is constant.
 - Payload text is displayed, never executed or interpolated into a shell command.
 - Codex's hook trust review belongs to the user. Skerry never bypasses it and never records trust for its own hooks (4.9).
@@ -558,6 +639,7 @@ Automated (`swift test`, Swift Testing):
 - OpenCode payload decoding: each subscribed event, the permission payload for each named action, events Skerry does not subscribe to, and a turn through the shared reducer. OpenCode plugin: the generated file holds the documented entry points, the event types of 4.11, the hook path as a JSON string, and no shell; only `permission.evaluate` waits for a decision; the hook's answers have the shape the plugin reads. The fixtures are written from the published API description; they are not captured from a real OpenCode run.
 - New agents and the terminal: a Cursor or OpenCode hook sends the bundle identifier only, and never a tty or tmux pane.
 - Versions and the update check: plain versions and release tags are read, text that is not one to three whole numbers is refused, comparison is by number; the version of the build is three numbers; a newer `tag_name` is "available", the same or an older one is "up to date", and any other status or body is a failed check; the request's address and headers, with no credentials. The answers are written from GitHub's documented fields; none was fetched.
+- Milestone 6. Activity: the words for each tool in 4.13, a missing field, the 80-character cut; `PreToolUse` makes an idle or input-needing session run, leaves a finished one finished, is cleared by the next prompt and by the end of the turn, and is ignored from a subagent; Codex's `PreToolUse` goes through the same words. Questions: `AskUserQuestion` decodes into a question, puts the session in "needs an answer", and can be answered only in the single-question, single-choice case; an unreadable part, an input over 4096 bytes, and a hook that speaks version 1 each make it unanswerable, and this build's hook says 2; the answer is the received input plus `answers`, and the hook prints it as `updatedInput`; a question answered in the island sends a session that needed input back to running, a question handed back does not; allow and deny combinations give no decision on a question, number combinations give none on an approval card or past the last option. A late tool call does not bring an interrupted turn back. Diff: shared lines stay plain, changed lines are marked, a `Write` is all put in; lines end at any line break and are compared byte for byte; 170 lines taken out do not hide the one put in. Age: "now", minutes, hours, days, and which time each state counts from. Plugins: `PreToolUse` is in both hook lists and does not block. The fixtures are written from the documented fields; none was captured from a real run.
 
 Checked by hand in the build sandbox, once (2026-12-30), not part of `swift test`: the generated `skerry.js` passes `node --check`, and it was loaded under Node 24 with a stand-in for `@opencode/plugin` and a stand-in hook. With a hook that prints `{"effect":"allow"}` the callback set `allow`; with `deny` it set `deny` and the message; with a missing hook, a hook that prints nothing, a hook that prints text that is not JSON, and a hook that prints an unknown `effect` it left `ask` and did not throw; a payload that cannot be written as JSON started no process and left `ask`; a hook that does not answer was ended at the limit (run with the limit shortened to 0.3 s) and left `ask`; an `allow` decision started no process; events from the stand-in stream reached the hook's stdin unchanged; afterwards no process or timer was left. This shows the file's own logic, not that OpenCode loads it.
 
@@ -576,7 +658,8 @@ Manual, on a real Mac (cannot run in the build sandbox):
 - With the session's tab in front: a permission request and a finished turn leave the island collapsed. With another tab or app in front: the island opens.
 - Enter full screen in any app: the island is gone in that Space and back in the others.
 - Dismiss a finished row; wait out the 30 minutes for another.
-- Turn shortcuts on: both combinations answer the marked card and nothing else; with the island collapsed or hidden they do nothing; the keys reach other apps when no card is open.
+- Turn shortcuts on: on an approval card the allow and deny combinations answer the marked card and nothing else, and the number combinations do nothing; on a question card the number combinations choose the marked card's options and the allow and deny combinations do nothing; with the island collapsed or hidden none of the six does anything; the keys reach other apps when no card is open.
+- Milestone 6, none of it done yet: after installing the plugin again, a running row names the tool in use and the agent is not slowed; the tags name the right agent and app; the ages count up once a minute while the island is open; the pointer on a row lightens it and shows "click to jump"; an edit shows as a diff; a question Claude Code asks shows as a card, a click on an option reaches Claude Code as the answer and closes its dialog, and "Answer in terminal" leaves the dialog to answer.
 - Codex, none of it done yet: install the plugin from the settings window; trust the hooks with `/hooks`; a session appears, runs, finishes, and leaves; allow, deny, and Answer in terminal each reach Codex; with the session's tab in front, or the island hidden, Codex asks in the terminal at once; with Skerry not running, Codex behaves as if the plugin were not installed; Remove everything leaves no `skerry` entry in `codex plugin list` or `codex plugin marketplace list`.
 - Cursor, none of it done yet: copy the hooks from the settings window into `~/.cursor/hooks.json`; the Hooks tab in Cursor lists the four entries without an error; Doctor shows them as present; a session appears, runs, finishes, fails, and leaves; a prompt is not held up with Skerry running or not running; a click on the row brings Cursor to the front and opens no window; after deleting the lines Doctor shows them as not present.
 - OpenCode, none of it done yet: Install writes `~/.config/opencode/plugins/skerry.js` and OpenCode loads it without an error in its log; a session appears at its first prompt, finishes, fails, and leaves when deleted; with a rule that resolves to `ask`, allow, deny, and Answer in terminal each reach OpenCode; with the island hidden OpenCode asks at once; with Skerry not running OpenCode behaves as if the plugin were not installed; Remove everything deletes the file and leaves the rest of `~/.config/opencode` as it was.
@@ -591,6 +674,11 @@ Claude Code documentation, read 2026-12-30:
 - Plugin CLI: https://code.claude.com/docs/en/plugins/cli-reference
 - Plugin loading: https://code.claude.com/docs/en/plugins/loading
 - Marketplaces: https://code.claude.com/docs/en/plugin-marketplaces
+- For milestone 6, the hooks page again (`PreToolUse` input: `tool_name`, `tool_input`, `tool_use_id`; `async`: "runs in the background without blocking"; `PermissionRequest` `decision.updatedInput`; the matcher of `PermissionRequest`; `AskUserQuestion` needs `updatedInput` paired with allow). On `async`: "Claude Code starts the hook process and immediately continues without waiting for it to finish", "Async hooks can't block or control Claude's behavior", "Ignored on `Interrupt`". The page says nothing about the order in which background hooks arrive. The page is long: the `async` and `AskUserQuestion` sentences were read word for word, the `PermissionRequest` decision fields in an excerpt.
+- Codex hooks page again, for `PreToolUse` in the background ("By default, Codex waits for a command hook to finish"; "Background hooks can't block, approve, rewrite, or otherwise control the operation that triggered them"; "background hooks can finish in a different order than they started"; "Codex runs up to eight background hooks concurrently per session"; "new or changed hooks are marked for review and skipped until trusted"): https://learn.chatgpt.com/docs/hooks
+- `AskUserQuestion` input and answers (`questions`, `question`, `header`, `options` with `label` and `description`, `multiSelect`; "each `AskUserQuestion` call supports 1-4 questions with 2-4 options each"; for several choices "pass an array of labels or join them"): https://code.claude.com/docs/en/agent-sdk/user-input
+- Permission order (`AskUserQuestion` "fall[s] through to the callback, even when an allow rule matches"): https://code.claude.com/docs/en/agent-sdk/permissions
+- Status line input (`rate_limits.five_hour` and `seven_day`, each with `used_percentage` and `resets_at`; present "only for claude.ai Pro, Max, and Ultra subscribers"; set with `statusLine` in the user's or the project's settings), read to decide against a usage line: https://code.claude.com/docs/en/statusline. The plugin reference lists no `statusLine` key: https://code.claude.com/docs/en/plugins-reference
 
 Codex documentation (OpenAI), read 2026-12-30. The `developers.openai.com/codex/...` addresses now redirect to `learn.chatgpt.com/docs/...`; each page was read as Markdown by adding `.md` to its address.
 
@@ -674,7 +762,7 @@ Still open. The documentation was silent or could not be read in full on these:
 5. Whether hooks inherit `TERM_PROGRAM`, `TMUX`, `TMUX_PANE`, and `ITERM_SESSION_ID` (documented only as "inherit the parent environment").
 6. Whether the hook's parent is the agent process or an intermediate shell, and whether the rule in 4.3 finds the agent process for both native and npm installs.
 7. The output format of `claude plugin list --json`. Doctor only checks that it contains `skerry@skerry`.
-8. Whether `AskUserQuestion` reaches the app as a `PermissionRequest`, a `Notification`, or neither.
+8. Whether `AskUserQuestion` reaches the app as a `PermissionRequest`, a `Notification`, or neither. The question card of 4.13 is built on `PermissionRequest`; points 67 to 69 follow from it.
 9. Whether opening an already-running terminal app through the workspace ever creates a new window (hard rule 5).
 10. Staying closed for a watched session, as a whole: never run. In particular: whether each terminal answers the front-tab question as written; whether tmux client names in `window_active_clients_list` are tty paths and how the list is separated (the manual says only "List of clients viewing this window"; anything else parses as "not looking", so the island opens as before); whether the permission question at the first check is acceptable in practice.
 11. Whether leaving out `fullScreenAuxiliary` hides a `canJoinAllSpaces` panel at this window level in a full-screen Space. Apple's page describes only what the flag adds.
@@ -765,6 +853,19 @@ Still open.
 64. No longer applies: the formula has a stable version since 0.1.0.
 65. The update check: the "up to date" answer is confirmed (2026-12-30, build 0.1.0 against release 0.1.0). Open: the "available" answer and its link, which need a release newer than the build; the failed check with the network off; and how the request behaves behind a proxy.
 66. Whether Codex and Claude Code keep running their own older copy of the hook after an update that changes it (4.9 says so for Codex). An update through Homebrew replaces the two programs; the copies in Skerry's folder are refreshed at the next launch, the agents' own copies are not.
+
+Milestone 6. Nothing below was run against a real agent or seen on a real screen. The still states were drawn with snapshot mode; the test fixtures are written from the documented fields.
+
+67. The question card as a whole (point 8). If `AskUserQuestion` reaches no `PermissionRequest` hook, no question card ever shows and the terminal dialog is the only way to answer, as before.
+68. Whether allow with `updatedInput` and `answers` makes Claude Code take the answer and close its own dialog, in an interactive session. The documentation gives the shape; its example is for a `PreToolUse` hook, and it says ask rules are still evaluated after a hook allows.
+69. Whether Claude Code's question dialog is on screen while the hook waits, as its permission prompt is. If it is not, a card nobody answers holds the agent for up to the hook's 86400 s timeout, and "Answer in terminal" is the way out.
+70. What one background process per tool call costs on a busy session. Both pages say a background hook is not waited for (section 8); neither names `PreToolUse` as allowed or as excluded. Never measured.
+71. Whether an installed Claude Code plugin picks up the new hook list without being installed again (4.2), and whether Codex asks for a new trust review (4.9).
+72. How often background hooks arrive out of order. Codex's page says they can; Claude Code's is silent. A `PreToolUse` that overtakes the `UserPromptSubmit` of its turn is cleared by it, and the state line then says "Running" until the next tool call.
+73. The pointer on a row: the lighter background and "click to jump" depend on SwiftUI reporting hover inside a panel that never becomes key, in an app that is never active. If it does not, the row looks as it does without the pointer; the click still works.
+74. The terminal tag on a real Mac: which name the workspace gives each app (for example "iTerm" or "iTerm2", "Visual Studio Code"), and whether a long name crowds the title.
+75. The look of the tags, the three-line rows, the diff tints, the equal buttons with their key combinations, and the question card's options with theirs. Snapshot mode registers no shortcuts, so no drawing shows a key combination.
+76. Tool names and input fields beyond those the hooks page shows (`Bash`). The words for the other tools in 4.13 use the field names of the approval cards (`file_path`, `url`, `query`) and common ones (`pattern`, `notebook_path`); a tool whose field is named otherwise shows by its name.
 
 ## 10. Decisions
 

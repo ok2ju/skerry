@@ -4,7 +4,7 @@ import Foundation
 public enum JSONValue: Codable, Sendable, Equatable {
     case null
     case bool(Bool)
-    // ponytail: numbers are Double, so integers above 2^53 lose precision. Payloads are only displayed; switch to a decimal type if one is ever compared.
+    // ponytail: numbers are Double, so integers above 2^53 lose precision. Payloads are displayed, and one is sent back: the input of a question (Decision.updatedInput), which holds text and booleans. Switch to a decimal type if a number is ever compared or an input with large integers is sent back.
     case number(Double)
     case string(String)
     case array([JSONValue])
@@ -89,6 +89,8 @@ public struct TerminalInfo: Codable, Sendable, Equatable {
 
 /// The one line a hook sends to the app.
 public struct Envelope: Codable, Sendable, Equatable {
+    /// The version the hook speaks. From 2 on, the hook passes a decision's `updatedInput` on to the agent.
+    public static let currentVersion = 2
     public var v: Int
     /// An `Agent` raw value. Kept as text so that a line from a newer hook still decodes; the app answers passthrough for a name it does not know.
     public var agent: String
@@ -96,7 +98,7 @@ public struct Envelope: Codable, Sendable, Equatable {
     public var terminal: TerminalInfo
     public var payload: JSONValue
 
-    public init(v: Int = 1, agent: String, pid: Int32?, terminal: TerminalInfo, payload: JSONValue) {
+    public init(v: Int = Envelope.currentVersion, agent: String, pid: Int32?, terminal: TerminalInfo, payload: JSONValue) {
         self.v = v
         self.agent = agent
         self.pid = pid
@@ -110,10 +112,15 @@ public struct Decision: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable { case allow, deny, passthrough }
     public var decision: Kind
     public var message: String?
+    /// With allow only: the tool input to use instead of the one the agent sent. Set for the answer to a question and for nothing else.
+    public var updatedInput: JSONValue?
 
-    public init(_ decision: Kind, message: String? = nil) {
+    public static let denied = Decision(.deny, message: "Denied from Skerry")
+
+    public init(_ decision: Kind, message: String? = nil, updatedInput: JSONValue? = nil) {
         self.decision = decision
         self.message = message
+        self.updatedInput = updatedInput
     }
 }
 

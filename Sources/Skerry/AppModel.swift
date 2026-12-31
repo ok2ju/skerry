@@ -53,7 +53,6 @@ final class AppModel {
 
     /// How long a finished row stays before it removes itself.
     static let archiveDelay: TimeInterval = 30 * 60
-    static let denied = Decision(.deny, message: "Denied from Skerry")
 
     /// Set by the island's controller, which owns the panel.
     @ObservationIgnored var onHideOverFullScreenChange: ((Bool) -> Void)?
@@ -62,6 +61,8 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults?
     @ObservationIgnored private let hotkeys = Hotkeys()
 
+    /// The name of each app a session runs in, by bundle identifier. Looked up once each.
+    @ObservationIgnored private var appNames: [String: String] = [:]
     @ObservationIgnored private var hoverWork: DispatchWorkItem?
     @ObservationIgnored private var peekWork: DispatchWorkItem?
     /// False after a click closed the island under the pointer, until the pointer leaves; otherwise it would reopen at once.
@@ -126,17 +127,18 @@ final class AppModel {
 
     // MARK: Events
 
-    func receive(_ id: UUID, _ envelope: Envelope) {
+    /// `now` is the event's time. Snapshot mode passes times in the past, so its rows have different ages.
+    func receive(_ id: UUID, _ envelope: Envelope, now: Date = Date()) {
         guard let agent = Agent(rawValue: envelope.agent),
-              let decoded = agent.decode(envelope.payload, requestID: id) else {
+              let decoded = agent.decode(envelope, requestID: id) else {
             server.reply(id, Decision(.passthrough))   // never leave a hook waiting on something we cannot show
             return
         }
         let key = Session.key(agent: agent, sessionID: decoded.sessionID)
         let current = sessions.first { $0.id == key }
-        lastEventAt[agent] = Date()
+        lastEventAt[agent] = now
         guard let session = Session.reduce(current, decoded, agent: agent, pid: envelope.pid,
-                                           terminal: envelope.terminal, now: Date()) else {
+                                           terminal: envelope.terminal, now: now) else {
             remove(key)
             return
         }
@@ -166,6 +168,11 @@ final class AppModel {
     }
 
     func answer(_ id: UUID, _ decision: Decision) {
+        // Only an answer to a question carries an input.
+        if decision.updatedInput != nil, let key = requestOwner[id], var session = sessions.first(where: { $0.id == key }) {
+            session.questionAnswered()
+            put(session)
+        }
         server.reply(id, decision)   // the close that follows calls resolve
     }
 
@@ -320,6 +327,19 @@ final class AppModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
     }
 
+    /// The name on a row's terminal tag: the file name of the installed app with this bundle identifier, as the
+    /// workspace reports it ("Ghostty", "iTerm"). An app the workspace does not know is named after the last
+    /// part of its identifier. Nil when the hook captured no identifier.
+    func appName(_ bundleID: String?) -> String? {
+        guard let bundleID, !bundleID.isEmpty else { return nil }
+        if let known = appNames[bundleID] { return known }
+        let last = bundleID.split(separator: ".").last.map(String.init) ?? bundleID
+        let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?
+            .deletingPathExtension().lastPathComponent ?? last.prefix(1).uppercased() + last.dropFirst()
+        appNames[bundleID] = name
+        return name
+    }
+
     /// Brings the session's terminal to the front, then its own tab and pane.
     /// Never opens a new window: an unknown terminal is a no-op.
     func jump(to session: Session) {
@@ -370,11 +390,14 @@ final class AppModel {
     }
 
     /// A key combination was pressed. It answers the marked card only, only while the island is open and on
-    /// screen, and not in that card's first second as the target.
-    private func shortcut(_ kind: Decision.Kind) {
+    /// screen, and not in that card's first second as the target. A combination that means nothing for that
+    /// card (allow on a question, a number on an approval) does nothing.
+    private func shortcut(_ key: ShortcutKey) {
         guard approveByKeyboard, expanded, islandIsVisible(),
-              let target = shortcutTarget, target.isArmed(at: Date()) else { return }
-        answer(target.id, kind == .allow ? Decision(.allow) : Self.denied)
+              let target = shortcutTarget, target.isArmed(at: Date()),
+              let request = sessions.flatMap(\.pending).first(where: { $0.id == target.id })?.request,
+              let decision = request.decision(for: key) else { return }
+        answer(target.id, decision)
     }
 
     // MARK: Plugin and Doctor

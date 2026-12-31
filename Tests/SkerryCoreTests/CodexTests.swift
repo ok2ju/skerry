@@ -113,7 +113,7 @@ func codexStep(_ session: Session?, _ json: String, id: UUID = UUID()) -> Sessio
     }
 
     @Test func eventsSkerryDoesNotRegisterAndBrokenPayloadsAreIgnored() {
-        for name in ["PreToolUse", "PostToolUse", "PreCompact", "PostCompact", "PreModelRequest", "PostModelRequest",
+        for name in ["PostToolUse", "PreCompact", "PostCompact", "PreModelRequest", "PostModelRequest",
                      "Notification", "StopFailure"] {
             #expect(CodexPayload.decode(payload(codexEvent(name)), requestID: UUID()) == nil)
         }
@@ -133,7 +133,7 @@ func codexStep(_ session: Session?, _ json: String, id: UUID = UUID()) -> Sessio
 @Suite struct CodexPluginTests {
     @Test func hooksCoverTheRegisteredEventsAndOnlyTwoBlock() throws {
         let hooks = try #require(CodexPlugin.hooksDocument()["hooks"] as? [String: [[String: Any]]])
-        #expect(Set(hooks.keys) == ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt",
+        #expect(Set(hooks.keys) == ["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "Stop", "Interrupt",
                                     "SubagentStart", "SubagentStop", "SessionEnd"])
         for (event, groups) in hooks {
             #expect(groups.count == 1)

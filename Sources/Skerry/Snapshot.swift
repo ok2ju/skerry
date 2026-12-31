@@ -18,14 +18,19 @@ enum Snapshot {
             model.metrics.topInset = notch ? 32 : 24
             let suffix = notch ? "" : "-no-notch"
 
-            send(model, "a", "UserPromptSubmit", #""session_title":"Fix login redirect","prompt":"<system-note>\nthe login page loops after sign-in, find out why""#)
-            send(model, "b", "UserPromptSubmit", #""prompt":"add tests for the tokenizer""#, cwd: "/Users/me/projects/parser")
+            send(model, "a", "UserPromptSubmit", #""session_title":"Fix login redirect","prompt":"<system-note>\nthe login page loops after sign-in, find out why""#, minutesAgo: 27)
+            send(model, "a", "PreToolUse", #""tool_name":"Read","tool_input":{"file_path":"/Users/me/projects/demo/src/auth/redirect.ts"}"#)
+            send(model, "b", "UserPromptSubmit", #""prompt":"add tests for the tokenizer""#, cwd: "/Users/me/projects/parser",
+                 app: "com.apple.Terminal", minutesAgo: 64)
+            send(model, "b", "PreToolUse", #""tool_name":"Bash","tool_input":{"command":"swift test --filter Tokenizer"}"#,
+                 cwd: "/Users/me/projects/parser", app: "com.apple.Terminal")
             // A Codex session goes through the Codex decoder and shares the list.
             send(model, "d", "UserPromptSubmit", #""turn_id":"t1","prompt":"rename the config loader""#,
-                 cwd: "/Users/me/projects/tools", agent: .codex)
+                 cwd: "/Users/me/projects/tools", agent: .codex, minutesAgo: 3)
             write("1-collapsed-running\(suffix)", model, folder)
 
-            send(model, "b", "Stop", #""last_assistant_message":"Added 12 tests; all pass.""#, cwd: "/Users/me/projects/parser")
+            send(model, "b", "Stop", #""last_assistant_message":"Added 12 tests; all pass.""#, cwd: "/Users/me/projects/parser",
+                 app: "com.apple.Terminal", minutesAgo: 5)
             write("2-collapsed-finished-note\(suffix)", model, folder)
 
             model.open()
@@ -37,21 +42,29 @@ enum Snapshot {
             // One card per drawing: two make the list taller than its limit, so it scrolls, and a scrolling list is drawn empty here.
             send(model, "a", "SessionEnd", #""reason":"exit""#)
 
-            send(model, "c", "PermissionRequest", #""agent_id":"x1","agent_type":"Explore","tool_name":"Edit","tool_input":{"file_path":"/Users/me/projects/demo/src/auth/redirect.ts","old_string":"  return next(url)\n}","new_string":"  if (seen.has(url)) return home()\n  seen.add(url)\n  return next(url)\n}"}"#)
+            send(model, "c", "PermissionRequest", #""agent_id":"x1","agent_type":"Explore","tool_name":"Edit","tool_input":{"file_path":"/Users/me/projects/demo/src/auth/redirect.ts","old_string":"function follow(url) {\n  return next(url)\n}","new_string":"function follow(url) {\n  if (seen.has(url)) return home()\n  seen.add(url)\n  return next(url)\n}"}"#)
             write("5-open-approve-edit\(suffix)", model, folder)
+
+            send(model, "c", "SessionEnd", #""reason":"exit""#)
+            send(model, "e", "UserPromptSubmit", #""session_title":"Ship the redirect fix","prompt":"open a pull request for the redirect fix""#, minutesAgo: 2)
+            send(model, "e", "PermissionRequest", #""tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which branch should the pull request target?","header":"Branch","multiSelect":false,"options":[{"label":"main","description":"Ships with the next release"},{"label":"release-0.2","description":"Patch for the current release"},{"label":"Both","description":"Two pull requests"}]}]}"#)
+            write("6-open-ask\(suffix)", model, folder)
         }
     }
 
+    /// `app` is the bundle identifier the hook would have captured; `minutesAgo` moves the event into the past.
     private static func send(_ model: AppModel, _ session: String, _ event: String, _ fields: String,
-                             cwd: String = "/Users/me/projects/demo", agent: Agent = .claude) {
+                             cwd: String = "/Users/me/projects/demo", agent: Agent = .claude,
+                             app: String = "com.mitchellh.ghostty", minutesAgo: Double = 0) {
         let json = #"{"hook_event_name":"\#(event)","session_id":"\#(session)","cwd":"\#(cwd)",\#(fields)}"#
         guard let payload = try? JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) else {
             print("bad sample event: \(json)")
             return
         }
         model.receive(UUID(), Envelope(agent: agent.rawValue, pid: nil,
-                                       terminal: TerminalInfo(bundleID: "com.mitchellh.ghostty", tty: "/dev/ttys003"),
-                                       payload: payload))
+                                       terminal: TerminalInfo(bundleID: app, tty: "/dev/ttys003"),
+                                       payload: payload),
+                      now: Date().addingTimeInterval(-60 * minutesAgo))
     }
 
     private static func write(_ name: String, _ model: AppModel, _ folder: URL) {

@@ -12,6 +12,9 @@ public enum CodexPayload {
         // Also fires after compaction (source "compact"); the reducer makes only a new session idle.
         case "SessionStart": event = .sessionStart
         case "UserPromptSubmit": event = .promptSubmitted(payload["prompt"]?.string.map(clipForDisplay))
+        case "PreToolUse":
+            event = .toolStarted(ToolActivity.label(tool: payload["tool_name"]?.string ?? "Tool",
+                                                    input: payload["tool_input"] ?? .null))
         case "PermissionRequest": event = .permissionRequested(id: requestID, toolRequest(payload))
         case "Stop": event = .turnEnded(payload["last_assistant_message"]?.string.map(clipForDisplay))
         case "Interrupt": event = .interrupted
@@ -56,8 +59,8 @@ public enum CodexPayload {
 /// Hooks live here, never in the user's hooks.json or config.toml.
 /// Reference: https://developers.openai.com/plugins/build/plugins (read 2026-12-30).
 public enum CodexPlugin {
-    /// Background hooks: Codex does not wait for them. PreToolUse and PostToolUse are left out, as for Claude Code.
-    public static let asyncEvents = ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "SubagentStart", "SubagentStop"]
+    /// Background hooks: Codex does not wait for them. PreToolUse is here and PostToolUse is not, as for Claude Code.
+    public static let asyncEvents = ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "Interrupt", "SubagentStart", "SubagentStop"]
     /// Shown by Codex while the permission hook waits, because Codex's own prompt appears only after the hook returns.
     static let permissionStatus = "Waiting for your answer in Skerry"
     /// Commands run through a shell; PLUGIN_ROOT is set by Codex to the installed plugin's folder.

@@ -38,7 +38,7 @@ struct SetupView: View {
                            isOn: Binding(get: { model.archiveFinished }, set: { model.archiveFinished = $0 }))
                     Toggle("Allow and deny from the keyboard",
                            isOn: Binding(get: { model.approveByKeyboard }, set: { model.approveByKeyboard = $0 }))
-                    Text("\(Hotkeys.allowLabel) allows and \(Hotkeys.denyLabel) denies the card that shows these keys. They work only while that card is open on screen.")
+                    Text("\(Hotkeys.allowLabel) allows and \(Hotkeys.denyLabel) denies the card that shows these keys. On a question, ⌃⌥⌘1 to ⌃⌥⌘4 choose an answer. They work only while that card is open on screen.")
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

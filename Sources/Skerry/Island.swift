@@ -282,7 +282,7 @@ struct IslandRoot: View {
             ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.82)
         // Everything that changes the island's size.
         let shape = [open ? 1 : 0, peeking ? 1 : 0, model.sessions.count, model.sessions.reduce(0) { $0 + $1.pending.count },
-                     model.shortcutTarget == nil ? 0 : 1]
+                     model.shortcutTarget == nil ? 0 : 1, model.sessions.filter { $0.state != .idle }.count]
 
         VStack(spacing: 0) {
             if !model.sessions.isEmpty {
@@ -369,57 +369,89 @@ struct SessionList: View {
     let model: AppModel
 
     var body: some View {
-        CappedScroll(maxHeight: 560) {
-            VStack(spacing: 6) {
-                ForEach(model.sessions) { SessionRow(session: $0, model: model) }
+        let sessions = model.sessions
+        // The ages are relative times, so the open list is drawn again once a minute. The list does not exist
+        // while the island is collapsed, so nothing ticks then.
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            CappedScroll(maxHeight: 560) {
+                VStack(spacing: 6) {
+                    ForEach(sessions) { SessionRow(session: $0, model: model, now: timeline.date) }
+                }
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+                .padding(.bottom, 10)
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
-            .padding(.bottom, 10)
         }
         .frame(width: 430)
         .padding(.horizontal, Theme.shoulder)
     }
 }
 
+/// What a session is, not how it is doing: its agent, its app. Monochrome, because colour means state.
+struct Tag: View {
+    let text: String
+
+    var body: some View {
+        Text(text).font(Theme.text(11.5)).foregroundStyle(Theme.fog).lineLimit(1).fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Theme.chalk.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
 /// One session. Quiet sessions are flat lines on the black; a session that needs you is raised onto the deck.
+/// First line: light, title, the agent's and the app's tags, the age. Second: what the user last asked.
+/// Third: the state, in the state's colour. An idle session has the first line only.
 struct SessionRow: View {
     let session: Session
     let model: AppModel
+    /// The time the age is counted to.
+    let now: Date
+    /// State<T> storage instead of @State: see the README's note for contributors.
+    let hovered = State(initialValue: false)
 
-    /// What the session is about: the last thing asked while it runs, the last thing said once it stops, else its folder.
-    private var summary: String {
-        let folder = ((session.cwd ?? "") as NSString).abbreviatingWithTildeInPath
-        let text: String?
-        switch session.state {
-        case .running, .needsApproval, .needsInput: text = session.lastPrompt
-        case .done, .failed: text = session.lastReply ?? session.lastPrompt
-        case .idle: text = nil
+    private var canJump: Bool { session.terminal.bundleID != nil }
+
+    /// What the user last asked, else the folder.
+    private var asked: String {
+        if let prompt = session.lastPrompt.flatMap(firstLine) { return "You: \(prompt)" }
+        return ((session.cwd ?? "") as NSString).abbreviatingWithTildeInPath
+    }
+
+    /// The state in words. A running session names the tool it is using, a finished one the agent's last words.
+    /// Under the pointer the line says what a click does.
+    private var status: String {
+        var first = session.state.label
+        if hovered.wrappedValue, canJump {
+            first += " — click to jump"
+        } else if session.state == .running, let activity = session.activity {
+            first = activity
+        } else if session.state == .done, let reply = session.lastReply.flatMap(firstLine) {
+            first += " — \(reply)"
         }
-        // First line a person wrote: skip blank lines and injected markup such as <agent-message …>.
-        let line = text?.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { !$0.isEmpty && !$0.hasPrefix("<") }
-        return line ?? folder
+        var parts = [first]
+        if session.subagents > 0 { parts.append("\(session.subagents) subagent\(session.subagents == 1 ? "" : "s")") }
+        if !canJump { parts.append("terminal unknown") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var statusColor: Color {
+        switch session.state {
+        case .needsApproval, .needsInput: Theme.amber
+        case .running: Theme.chalk
+        case .done: Theme.green
+        case .failed: Theme.red
+        case .idle: Theme.fog
+        }
     }
 
     /// Where a click will go, for the tooltip. Also the quickest way to see what the hook captured.
     private var destination: String {
         let terminal = session.terminal
         let agent = session.agent.displayName
-        guard terminal.bundleID != nil else { return "\(agent). Skerry does not know which terminal runs this session" }
+        guard canJump else { return "\(agent). Skerry does not know which terminal runs this session" }
         let place = [terminal.tmuxPane.map { "tmux pane \($0)" }, terminal.tty].compactMap { $0 }.joined(separator: ", ")
         return place.isEmpty ? "\(agent). Go to this session's app" : "\(agent). Go to this session (\(place))"
-    }
-
-    private var status: String {
-        var parts = [session.state.label]
-        if let finished = session.finishedAt, session.state == .done || session.state == .failed {
-            parts[0] += " " + finished.formatted(date: .omitted, time: .shortened)
-        }
-        if session.subagents > 0 { parts.append("\(session.subagents) subagent\(session.subagents == 1 ? "" : "s")") }
-        if session.terminal.bundleID == nil { parts.append("terminal unknown") }
-        return parts.joined(separator: ", ")
     }
 
     var body: some View {
@@ -429,17 +461,24 @@ struct SessionRow: View {
                     HStack(alignment: .top, spacing: 10) {
                         Beacon(state: session.state).padding(.top, 3)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(session.displayTitle)
-                                .font(Theme.text(13.5, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
-                            Text(summary)
-                                .font(Theme.text(11.5)).foregroundStyle(Theme.fog).lineLimit(1).truncationMode(.tail)
+                            HStack(spacing: 6) {
+                                Text(session.displayTitle)
+                                    .font(Theme.text(13.5, bold: true)).foregroundStyle(Theme.chalk).lineLimit(1)
+                                Spacer(minLength: 6)
+                                Tag(text: session.agent.tag)
+                                if let app = model.appName(session.terminal.bundleID) { Tag(text: app) }
+                                Text(elapsedLabel(now.timeIntervalSince(session.stateSince)))
+                                    .font(Theme.text(11.5)).foregroundStyle(Theme.fog).fixedSize()
+                            }
+                            if session.state != .idle {
+                                if !asked.isEmpty {
+                                    Text(asked)
+                                        .font(Theme.text(11.5)).foregroundStyle(Theme.fog).lineLimit(1).truncationMode(.tail)
+                                }
+                                Text(status)
+                                    .font(Theme.text(11.5)).foregroundStyle(statusColor).lineLimit(1).truncationMode(.tail)
+                            }
                         }
-                        Spacer(minLength: 12)
-                        Text(status)
-                            .font(Theme.text(11.5))
-                            .foregroundStyle(session.needsUser ? Theme.amber : Theme.fog)
-                            .lineLimit(1)
-                            .padding(.top, 2)
                     }
                     .contentShape(Rectangle())
                 }
@@ -458,16 +497,66 @@ struct SessionRow: View {
                 }
             }
 
-            if session.state == .needsInput, let message = session.inputMessage {
+            // A question card says what is asked; the notification's own words would only repeat it.
+            if session.pending.isEmpty, session.state == .needsInput, let message = session.inputMessage {
                 Text(message).font(Theme.text(12)).foregroundStyle(Theme.chalk)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(session.pending) { ApprovalCard(session: session, pending: $0, model: model) }
+            ForEach(session.pending) { pending in
+                if pending.request.questions == nil {
+                    ApprovalCard(session: session, pending: pending, model: model)
+                } else {
+                    QuestionCard(session: session, pending: pending, model: model)
+                }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(session.needsUser ? Theme.deck : Color.clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(session.needsUser ? Theme.deck : hovered.wrappedValue ? Theme.chalk.opacity(0.07) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .onHover { hovered.wrappedValue = $0 }
+    }
+}
+
+/// The line over a card: what kind of card it is, and which subagent asked.
+struct CardHeading: View {
+    let text: String
+    let agentType: String?
+
+    var body: some View {
+        Text(agentType.map { "\(text), asked by the \($0) subagent" } ?? text)
+            .font(Theme.text(11.5)).foregroundStyle(Theme.fog)
+    }
+}
+
+/// A button's word across the button's whole width, with its key combination when a shortcut would press it.
+struct KeyedLabel: View {
+    let text: String
+    let key: String?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+            if let key { Text(key).font(Theme.code(10.5)).opacity(0.6) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// Hands the request back to the agent's own prompt and goes there.
+struct AnswerInTerminal: View {
+    let session: Session
+    let pending: Session.Pending
+    let model: AppModel
+
+    var body: some View {
+        Button("Answer in terminal") {
+            model.answer(pending.id, Decision(.passthrough))
+            model.jump(to: session)
+        }
+        .buttonStyle(IslandButton(kind: .quiet))
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -476,14 +565,33 @@ struct ApprovalCard: View {
     let pending: Session.Pending
     let model: AppModel
 
+    /// Lines put in and taken out. No numbers for a text that was cut: the diff of two cut texts shows lines
+    /// near its end as taken out or put in that are not.
+    private func counts(_ diff: [DiffLine], _ request: ToolRequest) -> String {
+        if wasClipped(request.removed) || wasClipped(request.added) {
+            return "The text was cut at 4000 characters, so the end of this diff is not reliable."
+        }
+        let added = diff.filter { $0.kind == .added }.count, removed = diff.filter { $0.kind == .removed }.count
+        return "+\(added) −\(removed)"
+    }
+
     var body: some View {
         let request = pending.request
+        let diff = lineDiff(removed: request.removed, added: request.added)
+        // Only the card a shortcut would answer shows the combinations.
+        let isTarget = model.shortcutTarget?.id == pending.id
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
+                CardHeading(text: "Permission request", agentType: request.agentType)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    let named = !diff.isEmpty && !request.detail.contains("\n")
+                    // Beside a file name the title keeps its width and the name gives way.
                     Text(request.title).font(Theme.text(12.5, bold: true)).foregroundStyle(Theme.chalk)
-                    if let agent = request.agentType {
-                        Text("asked by the \(agent) subagent").font(Theme.text(11.5)).foregroundStyle(Theme.fog)
+                        .fixedSize(horizontal: named, vertical: false)
+                    // The file's name only. The whole path is in the well, so a cut here hides nothing.
+                    if named {
+                        Text(URL(fileURLWithPath: request.detail).lastPathComponent)
+                            .font(Theme.code(12)).foregroundStyle(Theme.chalk).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 if let note = request.note, !note.isEmpty {
@@ -494,59 +602,134 @@ struct ApprovalCard: View {
             // The exact text being approved sits in a well cut back to the notch's black.
             CappedScroll(maxHeight: 170) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(request.detail).font(Theme.code(11.5)).foregroundStyle(Theme.chalk)
-                    // Above the change lines, so a long change cannot push it out of sight.
-                    if let other = request.otherInput {
-                        Text(other).font(Theme.code(11.5)).foregroundStyle(Theme.fog)
-                    }
-                    if request.removed != nil || request.added != nil {
-                        VStack(alignment: .leading, spacing: 1) {
-                            ChangeLines(text: request.removed, mark: "−", color: Theme.red)
-                            ChangeLines(text: request.added, mark: "+", color: Theme.green)
+                    Group {
+                        Text(request.detail).font(Theme.code(11.5)).foregroundStyle(Theme.chalk)
+                        // Above the change lines, so a long change cannot push it out of sight.
+                        if let other = request.otherInput {
+                            Text(other).font(Theme.code(11.5)).foregroundStyle(Theme.fog)
                         }
+                    }
+                    .padding(.horizontal, 10)
+                    if !diff.isEmpty { DiffLines(diff: diff) }
+                    // An empty text has no lines to show, and the card must still say what Allow does.
+                    if request.added == "", request.removed == nil {
+                        Text("The file will be empty.").font(Theme.code(11.5)).foregroundStyle(Theme.fog)
+                            .padding(.horizontal, 10)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
+                .padding(.vertical, 10)
             }
-            .background(.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(.black)
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
 
+            if !diff.isEmpty {
+                Text(counts(diff, request)).font(Theme.code(11.5)).foregroundStyle(Theme.fog)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // Deny on the left, Allow on the right, equally wide.
             HStack(spacing: 8) {
-                Button("Allow") { model.answer(pending.id, Decision(.allow)) }
-                    .buttonStyle(IslandButton(kind: .primary))
-                Button("Deny") { model.answer(pending.id, AppModel.denied) }
-                    .buttonStyle(IslandButton(kind: .secondary))
-                Spacer()
-                Button("Answer in terminal") {
-                    model.answer(pending.id, Decision(.passthrough))
-                    model.jump(to: session)
+                Button { model.answer(pending.id, .denied) } label: {
+                    KeyedLabel(text: "Deny", key: isTarget ? Hotkeys.denyLabel : nil)
                 }
-                .buttonStyle(IslandButton(kind: .quiet))
+                .buttonStyle(IslandButton(kind: .secondary))
+                Button { model.answer(pending.id, Decision(.allow)) } label: {
+                    KeyedLabel(text: "Allow", key: isTarget ? Hotkeys.allowLabel : nil)
+                }
+                .buttonStyle(IslandButton(kind: .primary))
             }
-            // Only the card a shortcut would answer says so.
-            if model.shortcutTarget?.id == pending.id {
-                Text("\(Hotkeys.allowLabel) allows, \(Hotkeys.denyLabel) denies")
-                    .font(Theme.text(11.5)).foregroundStyle(Theme.fog)
-            }
+            AnswerInTerminal(session: session, pending: pending, model: model)
         }
     }
 }
 
-/// Text taken out of or put into a file, one marked line each. Not a computed diff: the two sides as the agent sent them.
-struct ChangeLines: View {
-    let text: String?
-    let mark: String
-    let color: Color
+/// A question the agent asks. One question with one choice is answered by a click on an option; anything else
+/// is listed and answered in the terminal. There is no Allow here: it would let the tool run without an answer.
+struct QuestionCard: View {
+    let session: Session
+    let pending: Session.Pending
+    let model: AppModel
 
     var body: some View {
-        if let text, !text.isEmpty {
-            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            ForEach(Array(lines.prefix(80).enumerated()), id: \.offset) { _, line in
-                Text("\(mark) \(line)").font(Theme.code(11.5)).foregroundStyle(color)
+        let request = pending.request
+        let isTarget = model.shortcutTarget?.id == pending.id
+        VStack(alignment: .leading, spacing: 8) {
+            CardHeading(text: "\(session.agent.tag) asks", agentType: request.agentType)
+            if let question = request.answerableQuestion {
+                Text(question.text).font(Theme.text(12.5, bold: true)).foregroundStyle(Theme.chalk)
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(Array(question.options.enumerated()), id: \.offset) { index, option in
+                    Button {
+                        if let decision = request.answer(option.label) { model.answer(pending.id, decision) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if isTarget, let key = Hotkeys.optionLabel(index) {
+                                Text(key).font(Theme.code(10.5)).foregroundStyle(Theme.fog)
+                            }
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(option.label).font(Theme.text(12.5, bold: true)).foregroundStyle(Theme.chalk)
+                                if let description = option.description, !description.isEmpty {
+                                    Text(description).font(Theme.text(11.5)).foregroundStyle(Theme.fog)
+                                }
+                            }
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        // Cut back to black like the well: this is the exact text that will be sent.
+                        .background(.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Answer \(option.label)")
+                }
+            } else {
+                // Several questions, several choices, or an older hook: shown in full, answered in the terminal.
+                CappedScroll(maxHeight: 170) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array((request.questions ?? []).enumerated()), id: \.offset) { _, question in
+                            Text(question.text).font(Theme.text(12, bold: true)).foregroundStyle(Theme.chalk)
+                            ForEach(Array(question.options.enumerated()), id: \.offset) { _, option in
+                                Text([option.label, option.description].compactMap { $0 }.joined(separator: ": "))
+                                    .font(Theme.text(11.5)).foregroundStyle(Theme.fog)
+                            }
+                        }
+                        // Nothing could be read as a question: the input as it arrived.
+                        if request.questions?.isEmpty != false {
+                            Text(request.detail).font(Theme.code(11.5)).foregroundStyle(Theme.chalk)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                }
+                .background(.black, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            }
+            AnswerInTerminal(session: session, pending: pending, model: model)
+        }
+    }
+}
+
+/// A file change, one marked line each: taken out on red, put in on green, shared lines plain.
+struct DiffLines: View {
+    let diff: [DiffLine]
+
+    var body: some View {
+        let shown = cappedDiff(diff)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(shown.lines.enumerated()), id: \.offset) { _, line in
+                let color: Color = line.kind == .removed ? Theme.red : line.kind == .added ? Theme.green : Theme.fog
+                Text("\(line.kind == .removed ? "−" : line.kind == .added ? "+" : " ") \(line.text)")
+                    .font(Theme.code(11.5)).foregroundStyle(color)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 1)
+                    .background(line.kind == .same ? Color.clear : color.opacity(0.14))
             }
             // No count: the text may already be cut at 4000 characters, so the number of lines left is not known.
-            if lines.count > 80 {
+            if shown.cut {
                 Text("… more lines, not shown").font(Theme.code(11.5)).foregroundStyle(Theme.fog)
+                    .padding(.horizontal, 10)
             }
         }
     }

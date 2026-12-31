@@ -171,7 +171,7 @@ public final class BridgeServer: @unchecked Sendable {
             guard let connection = connections[id] else { return }
             if var data = try? JSONEncoder().encode(decision) {
                 data.append(0x0A)
-                // ponytail: one non-blocking write. A reply is under 1 KB, so a short write means the peer is gone, and the hook reads that as passthrough.
+                // ponytail: one non-blocking write. A reply is under 1 KB, or at most about 5 KB with a question's input (maxAnswerableInputBytes), and macOS takes 8 KB in one write, so a short write means the peer is gone; the hook reads a cut line as passthrough. Loop on EAGAIN before raising that limit.
                 _ = data.withUnsafeBytes { write(connection.fd, $0.baseAddress, $0.count) }
             }
             closeConnection(id)

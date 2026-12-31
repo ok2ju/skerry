@@ -21,6 +21,14 @@ public enum Agent: String, CaseIterable, Sendable {
         }
     }
 
+    /// The short name on a row's tag.
+    public var tag: String {
+        switch self {
+        case .claude: return "Claude"
+        case .codex, .cursor, .opencode: return displayName
+        }
+    }
+
     /// Reduces a raw hook payload to what the session state needs. Nil for a payload Skerry does not show.
     public func decode(_ payload: JSONValue, requestID: UUID) -> DecodedEvent? {
         switch self {
@@ -29,6 +37,18 @@ public enum Agent: String, CaseIterable, Sendable {
         case .cursor: return CursorPayload.decode(payload)
         case .opencode: return OpenCodePayload.decode(payload, requestID: requestID)
         }
+    }
+
+    /// Decodes what a hook sent. A hook that speaks a version before 2 is an older copy that drops
+    /// `updatedInput` and would print a plain allow, which lets a question tool run without an answer. Through
+    /// such a hook no answer may be sent: the question is shown, and answered in the terminal.
+    public func decode(_ envelope: Envelope, requestID: UUID) -> DecodedEvent? {
+        guard var decoded = decode(envelope.payload, requestID: requestID) else { return nil }
+        if envelope.v < Envelope.currentVersion, case .permissionRequested(let id, var request) = decoded.event {
+            request.input = nil
+            decoded.event = .permissionRequested(id: id, request)
+        }
+        return decoded
     }
 
     /// Whether the hook waits for the app's decision on this payload.
