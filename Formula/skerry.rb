@@ -6,8 +6,8 @@
 class Skerry < Formula
   desc "Notch display for local AI coding agent sessions"
   homepage "https://github.com/ok2ju/skerry"
-  url "https://github.com/ok2ju/skerry/archive/refs/tags/v0.2.0.tar.gz"
-  sha256 "72cb7f4132fefc08d6143230e0effe658a2b47cec80be9f81d4310665e786cc5"
+  url "https://github.com/ok2ju/skerry/archive/refs/tags/v0.3.0.tar.gz"
+  sha256 "8b68fbf10e74f952d21d4338881b9da0f0980d02a94836485783d6d99c10155f"
   license "MIT"
   head "https://github.com/ok2ju/skerry.git", branch: "main"
 
